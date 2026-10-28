@@ -7,6 +7,20 @@ The project adheres (pragmatically) to [Semantic Versioning](https://semver.org/
 
 Entries under "Unreleased" live on a feature branch until merged into `master`.
 
+## [Unreleased]
+
+### Fixed
+
+- **A suspension cancelled while the page was being asked no longer goes on** (`gsTabSuspendManager.js`, #546): a tab focused or unsuspended while the extension was still waiting for its content script's answer was processed anyway when the answer arrived. With screen capture off it was suspended; with capture on, its tab info was saved and a capture taken or the renderer injected before a later check dropped the job. The job now checks that it is still current right after that wait, and again after saving the tab info, before it asks for a preview.
+- **A suspension forced by the queue timeout now looks at the tab first** (`gsTabSuspendManager.js`, #546): a job that hung for a minute was concluded by suspending the tab as it had been queued, without re-reading it. A tab that is gone, on another page, or no longer eligible (pinned, whitelisted, focused, playing audio) is left alone; otherwise the live tab is suspended.
+- **A preview response for a tab that is no longer eligible now settles the job** (`gsTabSuspendManager.js`, #546): it used to leave the job in progress until the queue timeout, which then forced the suspension the check had just refused.
+- **Previews are stored only once the tab has been found on the same page and still eligible** (`gsTabSuspendManager.js`, #546): a capture of a page the tab had left, or of a job cancelled during the check, was kept under the url it was taken for.
+- **The YouTube timestamp is only fetched on a watch page of www.youtube.com** (`gsTabSuspendManager.js`, #546): any url containing the watch url (a redirect parameter, say) had the script injected into its page and its query rewritten.
+- **"Discard in place of suspend" no longer saves tab info or fetches a YouTube timestamp for the discarded tab** (`gsTabSuspendManager.js`, #546): the tab keeps its url, so there was nothing to persist.
+- **A preview response is judged on the tab as it is, not as it was queued** (`gsTabSuspendManager.js`, #546): a render timeout or an injection error carried the tab as the suspension had found it, so a tab audible or pinned at that time and no longer so was dropped although suspendable; a tab that has become ineligible is not stored or suspended, and one that has left the page is not captured. A suspension cancelled while the queue timeout handler or a discard was reading the tab is now honoured, and a job cancelled before or while a discard clears the tab's auto-suspend timer gets that timer back, judged on the tab as it is then (none for a tab closed meanwhile).
+- **Changing a screen-capture setting no longer puts queued suspensions out of reach** (`gsTabSuspendManager.js`, #546): the change rebuilt the suspension queue, and the jobs of the old one ran on where focusing the tab or unsuspend-all could no longer cancel them. The queue is now updated in place.
+- **A suspension that outlives the queue timeout is carried out once** (`gsTabSuspendManager.js`, `gsTabQueue.js`, #546): the timeout handler and an executor still waiting on a capture could both suspend the tab. The handler now claims the job first and settles it itself: an executor resuming after the claim (its navigation failing, a state write or a save returning late, a loading tab to recheck) neither resolves nor requeues the job, which would have dropped the forced suspension. A tab already on its suspended page, or navigating to it, counts as suspended, and a failure inside the handler settles the job instead of leaving it in progress.
+
 ## [9.1.0] — 2026-11-04
 
 ### Security
