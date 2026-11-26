@@ -242,40 +242,55 @@ export const gsTabSuspendManager = (function() {
     // - It may lose any scrollPos value
     // Although if the tab is still loading then pause and scroll pos should
     // not be set?
-    // Do not bypass loading state if screen capture is required
+    // Do not bypass loading state if screen capture is required, unless the suspension
+    // was explicitly requested: a page that never finishes loading never yields a usable
+    // capture either.
     let screenCaptureMode = await gsStorage.getOption(gsStorage.SCREEN_CAPTURE);
     const screenCaptureMethod = await gsStorage.getOption(gsStorage.SCREEN_CAPTURE_METHOD);
+    // "Discard in place of suspend" turns every suspension capture-free, so it is read
+    // before the loading-state block: a loading tab discarded in place of a suspension
+    // takes the same fast path as one with screen capture off.
+    const discardInPlaceOfSuspend = await gsStorage.getOption(gsStorage.DISCARD_IN_PLACE_OF_SUSPEND);
+    executionProps.discardInPlaceOfSuspend = discardInPlaceOfSuspend;
+    if (discardInPlaceOfSuspend) {
+      screenCaptureMode = '0';
+    }
     if (tab.status === 'loading') {
       const savedTabInfo = await gsIndexedDb.fetchTabInfo(tab.url);
+      if (!isStillCurrent()) {
+        return;
+      }
       let title = savedTabInfo && savedTabInfo.title;
       // An explicit suspension request must not wait for a page that may never finish
-      // loading. With screen capture off there is nothing to capture, so use the live tab
-      // snapshot when no earlier suspension saved a title, and persist it for history.
-      if (screenCaptureMode === '0' && executionProps.forceLevel === 1 && !title) {
+      // loading, whatever the capture mode. Use the live tab snapshot when no earlier
+      // suspension saved a title, and persist it for history.
+      const explicitRequest = executionProps.forceLevel === 1;
+      if (explicitRequest && !title && !discardInPlaceOfSuspend) {
         title = tab.title || tab.url;
         await saveSuspendData({ ...tab, title });
       }
-      if (screenCaptureMode === '0' && title) {
+      if ((title || discardInPlaceOfSuspend) && (explicitRequest || screenCaptureMode === '0')) {
+        const liveTab = await liveTabIfStillSuspendable(tab, executionProps.precaptureUrl, executionProps.forceLevel);
+        if (!isStillCurrent()) {
+          return;
+        }
+        if (!liveTab) {
+          resolve(false);
+          return;
+        }
         const suspendedUrl = gsUtils.generateSuspendedUrl(
           tab.url,
           title,
           0,
         );
         gsUtils.log(tab.id, QUEUE_ID, 'Interrupting tab loading to resuspend tab');
-        const success = await executeTabSuspension(tab, suspendedUrl, isStillCurrent, undefined, isClaimed);
+        const success = await executeTabSuspension(liveTab, suspendedUrl, isStillCurrent, discardInPlaceOfSuspend, isClaimed);
         resolve(success);
       }
       else {
         requeue(3000, { refetchTab: true });
       }
       return;
-    }
-
-    const discardInPlaceOfSuspend = await gsStorage.getOption(gsStorage.DISCARD_IN_PLACE_OF_SUSPEND);
-    // Kept for the timeout handler, so a hang it concludes is concluded the same way.
-    executionProps.discardInPlaceOfSuspend = discardInPlaceOfSuspend;
-    if (discardInPlaceOfSuspend) {
-      screenCaptureMode = '0';
     }
 
     let tabInfo = await getContentScriptTabInfo(tab);
