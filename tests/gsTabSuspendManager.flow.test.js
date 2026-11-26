@@ -256,6 +256,74 @@ describe('suspension flow for a tab that is loading', () => {
     expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
   });
 
+  // A page that never finishes loading never yields a usable capture either, so an
+  // explicit request does not wait for one whatever the capture mode.
+  it('suspends an explicit request at once with screen capture on too', async () => {
+    await setOptions(gsStorage, { SCREEN_CAPTURE: '1' });
+    const tab = makeTab({ status: 'loading', title: 'Loading title' });
+    const outcome = await suspend(tab, 1);
+    expect(gsIndexedDb.addSuspendedTabInfo).toHaveBeenCalledWith(expect.objectContaining({ title: 'Loading title', url: NORMAL_URL }));
+    expect(chrome.tabs.update).toHaveBeenCalledTimes(1);
+    expect(chrome.tabs.update).toHaveBeenCalledWith(5, { url: suspendedUrlOf(NORMAL_URL, 'Loading%20title', '0') }, expect.any(Function));
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+
+  // "Discard in place of suspend" turns every suspension capture-free, so a loading tab
+  // with the option on takes the fast path from the start instead of waiting.
+  it('discards a level-2 loading tab at once with discard in place of suspend and capture on', async () => {
+    await setOptions(gsStorage, { SCREEN_CAPTURE: '1', DISCARD_IN_PLACE_OF_SUSPEND: true });
+    gsIndexedDb.fetchTabInfo.mockResolvedValue({ title: 'Saved title', url: NORMAL_URL });
+    const tab = makeTab({ status: 'loading', title: 'example.com/page' });
+    tabsGetGives(tab);
+    const outcome = await suspend(tab, 2);
+    expect(gsTabDiscardManager.queueTabForDiscard).toHaveBeenCalledTimes(1);
+    expect(gsTabDiscardManager.queueTabForDiscard).toHaveBeenCalledWith(tab);
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('leaves a loading tab alone if it navigated while its saved info was read', async () => {
+    const held = deferred();
+    gsIndexedDb.fetchTabInfo.mockReturnValueOnce(held.promise);
+    const outcome = await suspend(makeTab({ status: 'loading' }), 1);
+    tabsGetGives(makeTab({ url: 'https://example.com/elsewhere' }));
+    held.resolve(null);
+    await flush();
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ state: 'resolved', value: false });
+  });
+
+  it('keeps the discard decision across the saved-info wait without saving tab info', async () => {
+    await setOptions(gsStorage, { SCREEN_CAPTURE: '1', DISCARD_IN_PLACE_OF_SUSPEND: true });
+    const held = deferred();
+    gsIndexedDb.fetchTabInfo.mockReturnValueOnce(held.promise);
+    const tab = makeTab({ status: 'loading' });
+    const outcome = await suspend(tab, 1);
+    await setOptions(gsStorage, { DISCARD_IN_PLACE_OF_SUSPEND: false });
+    held.resolve(null);
+    await flush();
+    expect(gsTabDiscardManager.queueTabForDiscard).toHaveBeenCalledTimes(1);
+    expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+  });
+
+  it('still waits at level 2 with screen capture on when no tab info was saved', async () => {
+    await setOptions(gsStorage, { SCREEN_CAPTURE: '1' });
+    const tab = makeTab({ status: 'loading', title: 'example.com/page' });
+    const outcome = await suspend(tab, 2);
+    expect(outcome.state).toBe('pending');
+    expect(manager.getQueuedTabDetails(tab)).toMatchObject({
+      status: 'sleeping',
+      requeues: 1,
+      executionProps: { forceLevel: 2, refetchTab: true },
+    });
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+  });
+
   it('waits at level 2, refetches the tab and suspends it once loaded when no tab info was saved', async () => {
     const tab = makeTab({ status: 'loading', title: 'example.com/page' });
     tabsGetGives(makeTab({ title: 'Loaded title' }));
@@ -744,7 +812,7 @@ describe('suspension flow when the queue times the job out', () => {
     chrome.tabs.sendMessage.mockImplementation(() => {});
     const refetched = 'https://example.com/after-redirect';
     chrome.tabs.get.mockImplementation((tabId, callback) => callback(makeTab({ url: refetched })));
-    const outcome = await suspend(makeTab({ status: 'loading' }), 1);
+    const outcome = await suspend(makeTab({ status: 'loading' }), 2);
     await advance(REQUEUE_DELAY + QUEUE_CHECK_INTERVAL);
     expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1);
     await advance(JOB_TIMEOUT);
@@ -845,8 +913,8 @@ describe('suspension flow when the queue times the job out', () => {
     const redirected = 'https://example.com/after-redirect';
     gsIndexedDb.fetchTabInfo.mockImplementation(async (url) => (url === redirected ? { title: 'Saved', url } : null));
     chrome.tabs.update.mockImplementationOnce(() => {});
-    tabsGetGives(makeTab({ url: redirected, status: 'loading' }));
-    const outcome = await suspend(makeTab({ status: 'loading' }), 1);
+    chrome.tabs.get.mockImplementation((tabId, callback) => callback(makeTab({ url: redirected, status: 'loading' })));
+    const outcome = await suspend(makeTab({ status: 'loading' }), 2);
     await advance(REQUEUE_DELAY + QUEUE_CHECK_INTERVAL);
     const computed = suspendedUrlOf(redirected, 'Saved', '0');
     expect(chrome.tabs.update).toHaveBeenCalledWith(5, { url: computed }, expect.any(Function));
