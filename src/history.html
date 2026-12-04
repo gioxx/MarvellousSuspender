@@ -92,6 +92,17 @@
 
       <div class="sub-section" id="section-recent">
         <h2 data-i18n="__MSG_html_history_recent_sessions__"></h2>
+        <div class="formRow">
+          <label id="recentSessionsMaxLbl" class="topLabel" for="recentSessionsMax"
+                 data-i18n="__MSG_html_history_recent_sessions_max__:"></label>
+          <input type="number" id="recentSessionsMax" min="1" max="20" step="1" value="5" />
+          <span data-i18n-tooltip="__MSG_html_history_recent_sessions_max_tooltip_line1__
+
+__MSG_html_history_recent_sessions_max_tooltip_line2__">
+            <svg class="tooltipIcon icon" aria-hidden="true" focusable="false"><use href="img/icons.svg#circle-help"></use></svg>
+          </span>
+          <span class="optionSavedFeedback" aria-live="polite"></span>
+        </div>
         <div id="recoverySessions" class="sessionsContainer"></div>
       </div>
 

@@ -7,6 +7,11 @@ The project adheres (pragmatically) to [Semantic Versioning](https://semver.org/
 
 Entries under "Unreleased" live on a feature branch until merged into `master`.
 
+## [Unreleased]
+
+### Added
+- **Recent sessions to keep is now a setting** (Session Manager → Recent sessions, #587). The recent-sessions store kept 5 sessions, hard-coded in `gsIndexedDb.trimDbItems()`; it now keeps as many as this setting says, default 5, so nothing changes for anyone who leaves it alone. The value is bounded to 1–20 both in the field and whenever it is read: a stored value out of range is clamped to the nearest bound, and a missing or non-integer one reads as 5, so an existing install needs no migration. The upper bound is there because each session stores its full tab list, and many of them slowed large profiles down (#338). Saved sessions are not affected. The oldest sessions are only removed when the browser starts, so lowering the number takes effect at the next start; the tooltip says so. A setting that cannot be read falls back to 5. New strings are in `en` only; other locales show English until Crowdin catches up.
+
 ## [9.1.0] — 2026-11-04
 
 ### Security

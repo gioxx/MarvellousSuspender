@@ -108,6 +108,13 @@ export const gsStorage = {
   STARTUP_TAB_CHECKS_MIN        : 1,
   STARTUP_TAB_CHECKS_MAX        : 8,
 
+  // How many sessions the recent-sessions store keeps (#587), trimmed oldest first at
+  // browser start. Bounded on every read: each one holds a full tab list (#338).
+  RECENT_SESSIONS_MAX           : 'gsRecentSessionsMax',
+  RECENT_SESSIONS_MAX_DEFAULT   : 5,
+  RECENT_SESSIONS_MAX_MIN       : 1,
+  RECENT_SESSIONS_MAX_MAX       : 20,
+
   noop: function() {},
 
   getSettingsDefaults: function() {
@@ -156,6 +163,7 @@ export const gsStorage = {
     defaults[gsStorage.APPEND_URL_TO_TITLE] = true;
     defaults[gsStorage.ADD_YOUTUBE_TIMESTAMP] = true;
     defaults[gsStorage.STARTUP_TAB_CHECKS] = gsStorage.STARTUP_TAB_CHECKS_DEFAULT;
+    defaults[gsStorage.RECENT_SESSIONS_MAX] = gsStorage.RECENT_SESSIONS_MAX_DEFAULT;
 
     return defaults;
   },
@@ -342,6 +350,23 @@ export const gsStorage = {
 
   getStartupTabChecks: async () => {
     return gsStorage.normalizeStartupTabChecks(await gsStorage.getOption(gsStorage.STARTUP_TAB_CHECKS));
+  },
+
+  // Same rule as normalizeStartupTabChecks(): an integer (or integer string) is clamped into
+  // MIN..MAX, anything else is the default.
+  normalizeRecentSessionsMax: (value) => {
+    let number = value;
+    if (typeof value === 'string' && /^\s*-?\d+\s*$/.test(value)) {
+      number = Number(value);
+    }
+    if (!Number.isInteger(number)) {
+      return gsStorage.RECENT_SESSIONS_MAX_DEFAULT;
+    }
+    return Math.min(gsStorage.RECENT_SESSIONS_MAX_MAX, Math.max(gsStorage.RECENT_SESSIONS_MAX_MIN, number));
+  },
+
+  getRecentSessionsMax: async () => {
+    return gsStorage.normalizeRecentSessionsMax(await gsStorage.getOption(gsStorage.RECENT_SESSIONS_MAX));
   },
 
   setOption: async (prop, value) => {
