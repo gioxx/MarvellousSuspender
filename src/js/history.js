@@ -1,6 +1,7 @@
 import  { gsChrome }              from './gsChrome.js';
 import  { gsIndexedDb }           from './gsIndexedDb.js';
 import  { gsSession }             from './gsSession.js';
+import  { gsStorage }             from './gsStorage.js';
 import  { gsUtils }               from './gsUtils.js';
 import  { historyItems }          from './historyItems.js';
 import  { historyUtils }          from './historyUtils.js';
@@ -310,6 +311,30 @@ import  { historyUtils }          from './historyUtils.js';
 
   }
 
+  // Recent sessions to keep (#587). The field shows, and saves, the bounded value that
+  // trimDbItems() will use, so an out-of-range or empty entry is corrected in place.
+  async function initRecentSessionsMax() {
+    const element = document.getElementById('recentSessionsMax');
+    if (!element) return;
+    element.value = String(await gsStorage.getRecentSessionsMax());
+
+    let savedTimer;
+    element.addEventListener('change', async () => {
+      const newValue = gsStorage.normalizeRecentSessionsMax(element.value);
+      element.value = String(newValue);
+      if (newValue !== await gsStorage.getRecentSessionsMax()) {
+        await gsStorage.setOptionAndSync(gsStorage.RECENT_SESSIONS_MAX, newValue);
+      }
+      const feedback = element.closest('.formRow')?.querySelector('.optionSavedFeedback');
+      if (feedback) {
+        feedback.textContent = gsUtils.getMessage('js_backup_option_saved');
+        feedback.classList.add('visible');
+        clearTimeout(savedTimer);
+        savedTimer = setTimeout(() => feedback.classList.remove('visible'), 2000);
+      }
+    });
+  }
+
   gsUtils.documentReadyAndLocalisedAsPromised(window).then(async () => {
 
     window.onfocus = () => {
@@ -317,6 +342,7 @@ import  { historyUtils }          from './historyUtils.js';
     };
 
     render();
+    initRecentSessionsMax();
 
     // Back-to-top button
     const backToTopBtn = document.getElementById('backToTop');
