@@ -26,6 +26,10 @@ Entries under "Unreleased" live on a feature branch until merged into `master`.
 - **A keyboard shortcut in a text field no longer counts as unsaved form input** (`contentscript.js`, #346): with "Never suspend tabs that contain unsaved form inputs" on, a shortcut such as Ctrl/Cmd+C, Ctrl/Cmd+A or Cmd+1 pressed while the cursor was in a field kept the tab awake until it was reloaded, although nothing had been typed. Keys pressed in a read-only field did the same. Typing and every other shortcut, which may edit the text (paste, cut, undo, formatting), still protect the tab.
 - **A suspended tab builds its preview only when it is shown** (`suspended.js`, #583): with screen capture on, every suspended page read its preview from the database and kept the image as soon as it loaded, so a browser restart, a session restore or turning previews on made every suspended tab load its own at once. With 350 tabs and large previews that cost about 2 GB of memory in the extension's process, most of it for tabs nobody opened again. A hidden page now waits until it is first shown; turning previews off still applies at once.
 
+### Added
+
+- **Recent sessions to keep is now a setting** (Session Manager → Recent sessions, #587). The recent-sessions store kept 5 sessions, hard-coded in `gsIndexedDb.trimDbItems()`; it now keeps as many as this setting says, default 5, so nothing changes for anyone who leaves it alone. The value is bounded to 1–20 both in the field and whenever it is read: a stored value out of range is clamped to the nearest bound, and a missing or non-integer one reads as 5, so an existing install needs no migration. The upper bound is there because each session stores its full tab list, and many of them slowed large profiles down (#338). Saved sessions are not affected. The oldest sessions are only removed when the browser starts, so lowering the number takes effect at the next start; the tooltip says so. A setting that cannot be read falls back to 5. New strings are in `en` only; other locales show English until Crowdin catches up.
+
 ## [9.1.0] — 2026-11-04
 
 ### Security

@@ -1014,7 +1014,8 @@ input[type='number']:focus {
   outline-offset: 2px;
 }
 
-#startupTabChecks {
+#startupTabChecks,
+#recentSessionsMax {
   width: 80px;
 }
 
