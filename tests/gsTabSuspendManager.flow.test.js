@@ -377,6 +377,28 @@ describe('suspension flow with discard in place of suspend', () => {
     expect(outcome).toEqual({ state: 'resolved', value: true });
   });
 
+  // The same decision reaches the timeout handler: an executor that chose to discard, and
+  // so saved no tab info, and then hung, is not concluded by a suspension because the
+  // option was turned off during the hang.
+  it('discards at the timeout when the executor chose to discard and the option is turned off meanwhile', async () => {
+    await setOptions(gsStorage, { DISCARD_IN_PLACE_OF_SUSPEND: true });
+    chrome.tabs.sendMessage.mockImplementation(() => {});
+    chrome.tabs.get.mockImplementation((tabId, callback) => callback(makeTab()));
+    const getOption = gsStorage.getOption;
+    let reads = 0;
+    vi.spyOn(gsStorage, 'getOption').mockImplementation((key) => {
+      if (key === gsStorage.DISCARD_IN_PLACE_OF_SUSPEND && ++reads > 1) return Promise.resolve(false);
+      return getOption(key);
+    });
+    const outcome = await suspend(makeTab(), 1);
+    await advance(JOB_TIMEOUT);
+    expect(reads).toBe(1);
+    expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(gsTabDiscardManager.queueTabForDiscard).toHaveBeenCalledTimes(1);
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+  });
+
   // The content script's status is judged with an await of its own before the discard; a
   // job unqueued during it must neither clear the tab's auto-suspend alarm nor discard it.
   it('does not clear the alarm or discard a tab unqueued while its status is judged', async () => {
@@ -652,7 +674,7 @@ describe('suspension flow when the queue times the job out', () => {
     await advance(1);
     expect(exceptionSpy).toHaveBeenCalledTimes(1);
     // The handler claims the job, marking the props it was given (#546).
-    expect(exceptionSpy.mock.calls[0].slice(0, 3)).toEqual([tab, { forceLevel: 2, precaptureUrl: NORMAL_URL, claimedByTimeout: true }, 'timeout']);
+    expect(exceptionSpy.mock.calls[0].slice(0, 3)).toEqual([tab, { forceLevel: 2, precaptureUrl: NORMAL_URL, discardInPlaceOfSuspend: false, claimedByTimeout: true }, 'timeout']);
     expect(chrome.tabs.get).toHaveBeenCalledWith(5, expect.any(Function));
     expect(tgs.isCurrentFocusedTab).toHaveBeenCalled();
     expect(chrome.tabs.update).not.toHaveBeenCalled();
@@ -746,7 +768,7 @@ describe('suspension flow when the queue times the job out', () => {
     expect(outcome.state).toBe('pending');
 
     await advance(JOB_TIMEOUT);
-    expect(exceptionSpy.mock.calls[0][1]).toEqual({ forceLevel: 1, precaptureUrl: NORMAL_URL, suspendedUrl: computed, claimedByTimeout: true });
+    expect(exceptionSpy.mock.calls[0][1]).toEqual({ forceLevel: 1, precaptureUrl: NORMAL_URL, discardInPlaceOfSuspend: false, suspendedUrl: computed, claimedByTimeout: true });
     expect(chrome.tabs.update).toHaveBeenCalledTimes(2);
     expect(chrome.tabs.update).toHaveBeenNthCalledWith(1, 5, { url: computed }, expect.any(Function));
     expect(chrome.tabs.update).toHaveBeenNthCalledWith(2, 5, { url: computed }, expect.any(Function));
@@ -937,7 +959,7 @@ describe('suspension flow when the executor throws', () => {
     const outcome = await suspend(tab, 1);
 
     expect(exceptionSpy).toHaveBeenCalledTimes(1);
-    expect(exceptionSpy.mock.calls[0].slice(0, 3)).toEqual([tab, { forceLevel: 1, precaptureUrl: NORMAL_URL }, boom]);
+    expect(exceptionSpy.mock.calls[0].slice(0, 3)).toEqual([tab, { forceLevel: 1, precaptureUrl: NORMAL_URL, discardInPlaceOfSuspend: false }, boom]);
     expect(warning).toHaveBeenCalledWith(5, 'suspensionQueue', 'Failed to suspend tab: Error: boom');
     expect(outcome).toEqual({ state: 'resolved', value: false });
     expect(manager.getQueuedTabDetails(tab)).toBeUndefined();

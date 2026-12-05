@@ -396,6 +396,7 @@ describe('renderer path', () => {
     expect(manager.getQueuedTabDetails(tab).executionProps).toEqual({
       forceLevel: 1,
       precaptureUrl: NORMAL_URL,
+      discardInPlaceOfSuspend: false,
       suspendedUrl: SUSPENDED_URL,
       resolveFn: expect.any(Function),
     });

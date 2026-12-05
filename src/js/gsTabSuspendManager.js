@@ -264,6 +264,8 @@ export const gsTabSuspendManager = (function() {
     }
 
     const discardInPlaceOfSuspend = await gsStorage.getOption(gsStorage.DISCARD_IN_PLACE_OF_SUSPEND);
+    // Kept for the timeout handler, so a hang it concludes is concluded the same way.
+    executionProps.discardInPlaceOfSuspend = discardInPlaceOfSuspend;
     if (discardInPlaceOfSuspend) {
       screenCaptureMode = '0';
     }
@@ -548,7 +550,11 @@ export const gsTabSuspendManager = (function() {
         gsUtils.log(tab.id, QUEUE_ID, 'Suspension cancelled while reading the live tab. Ignoring.');
         return;
       }
-      const success = await executeTabSuspension(liveTab, executionProps.suspendedUrl, isStillCurrent);
+      // The executor's discard decision, when it got that far: read again here, a discard
+      // that saved no tab info could become a suspension (#546).
+      const success = await executeTabSuspension(
+        liveTab, executionProps.suspendedUrl, isStillCurrent, executionProps.discardInPlaceOfSuspend,
+      );
       resolve(success);
     }
     else if (executionProps.claimedByTimeout) {
