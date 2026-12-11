@@ -7,9 +7,17 @@
   let isIgnoreForms = false;
   let tempWhitelist = false;
 
+  // A keydown that leaves the field as it was: a shortcut (Ctrl/Cmd+C, Cmd+1) or any key in a
+  // read-only field (#346). Paste and cut do change it, and AltGr is reported as Ctrl+Alt.
+  function leavesFieldUnchanged(event) {
+    const isShortcut = event.metaKey || (event.ctrlKey && !event.altKey);
+    const isPasteOrCut = event.keyCode === 86 || event.keyCode === 88;
+    return (isShortcut && !isPasteOrCut) || event.target.readOnly === true;
+  }
+
   function formInputListener(event) {
     if (!isReceivingFormInput && !tempWhitelist) {
-      if (event.keyCode >= 48 && event.keyCode <= 90 && event.target.tagName) {
+      if (event.keyCode >= 48 && event.keyCode <= 90 && event.target.tagName && !leavesFieldUnchanged(event)) {
         if (
           event.target.tagName.toUpperCase() === 'INPUT' ||
           event.target.tagName.toUpperCase() === 'TEXTAREA' ||
