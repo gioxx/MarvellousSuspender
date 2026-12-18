@@ -100,7 +100,10 @@ module.exports = function(grunt) {
   grunt.loadNpmTasks('grunt-contrib-copy');
   grunt.loadNpmTasks('grunt-string-replace');
   grunt.loadNpmTasks('grunt-crx');
-  grunt.loadNpmTasks('grunt-contrib-clean');
+  // In place of grunt-contrib-clean, whose rimraf/glob chain carries an npm audit advisory.
+  grunt.registerTask('clean', 'Remove the dirs listed in `clean`.', () => {
+    for (const dir of grunt.config('clean')) require('node:fs').rmSync(dir, { recursive: true, force: true });
+  });
 
   // Every task cleans first as well as last: a run that failed midway leaves its temp
   // dir behind, and copy only adds files, so whatever an earlier run put there would
