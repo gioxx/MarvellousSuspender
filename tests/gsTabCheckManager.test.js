@@ -32,7 +32,7 @@ beforeEach(async () => {
   vi.spyOn(gsSession, 'isFileUrlsUsable').mockReturnValue(true);
   vi.spyOn(gsSession, 'getSessionId').mockResolvedValue('session');
   vi.spyOn(gsStorage, 'getOption').mockResolvedValue(false);
-  chrome.tabs.sendMessage = vi.fn().mockResolvedValue({ sessionId: 'session', isVisible: true });
+  chrome.tabs.sendMessage = vi.fn().mockResolvedValue({ sessionId: 'session', isVisible: true, isInitialised: true });
   await gsTabCheckManager.initAsPromised();
 });
 
@@ -223,7 +223,7 @@ describe('startup suspended-tab checks (#523)', () => {
     let reloaded = false;
     chrome.tabs.sendMessage.mockImplementation(async () => {
       if (!reloaded) throw new Error('Could not establish connection. Receiving end does not exist.');
-      return { sessionId: 'session', isVisible: true };
+      return { sessionId: 'session', isVisible: true, isInitialised: true };
     });
     gsUtils.resuspendSuspendedTab.mockImplementation(async () => { reloaded = true; return true; });
     const result = gsTabCheckManager.performInitialisationTabChecks([suspendedTab(1, { favIconUrl: '' })]);
@@ -297,7 +297,7 @@ describe('startup suspended-tab checks (#523)', () => {
     const removeListener = vi.spyOn(chrome.tabs.onUpdated, 'removeListener');
     const restored = [suspendedTab(1), suspendedTab(2), suspendedTab(3), suspendedTab(4)];
     chrome.tabs.sendMessage.mockImplementation(async (id) => id === 1
-      ? new Promise(() => {}) : { sessionId: 'session', isVisible: true });
+      ? new Promise(() => {}) : { sessionId: 'session', isVisible: true, isInitialised: true });
     const result = gsTabCheckManager.performInitialisationTabChecks(restored);
     await vi.advanceTimersByTimeAsync(100);
     gsTabCheckManager.unqueueTabCheck(restored[0]);
@@ -362,7 +362,7 @@ describe('startup suspended-tab checks (#523)', () => {
 
   it('does not send initTab from an abandoned check whose session lookup stalled', async () => {
     const tab = suspendedTab(1, { favIconUrl: '' });
-    chrome.tabs.sendMessage.mockResolvedValue({ sessionId: 'old-session', isVisible: true });
+    chrome.tabs.sendMessage.mockResolvedValue({ sessionId: 'old-session', isVisible: true, isInitialised: true });
     // The session lookup (shared by the comparison and initTab) stalls 40s.
     gsSession.getSessionId.mockImplementation(() => new Promise((resolve) => {
       setTimeout(() => resolve('session'), 40000);
@@ -376,11 +376,31 @@ describe('startup suspended-tab checks (#523)', () => {
   it('keeps waiting on a slow page for ordinary (non-startup) checks', async () => {
     const tab = suspendedTab(1);
     chrome.tabs.sendMessage.mockImplementation(() => new Promise((resolve) => {
-      setTimeout(() => resolve({ sessionId: 'session', isVisible: true }), 8000);
+      setTimeout(() => resolve({ sessionId: 'session', isVisible: true, isInitialised: true }), 8000);
     }));
     const result = gsTabCheckManager.queueTabCheckAsPromise(tab, { refetchTab: true }, 0);
     await vi.runAllTimersAsync();
     expect(await result).toBe(gsUtils.STATUS_SUSPENDED);
+  });
+
+  // A quick init (discard after suspend, background tab) leaves out the click handlers.
+  // The page still turns visible, so visibility alone must not pass the check (#593).
+  it('reinitialises a visible page whose click handlers were never attached', async () => {
+    const tab = suspendedTab(1, { active: true });
+    chrome.tabs.sendMessage.mockImplementation(async (id, message) => message.action === 'initTab'
+      ? {}
+      : { sessionId: 'session', isVisible: true, isInitialised: false });
+    const result = gsTabCheckManager.queueTabCheckAsPromise(tab, { refetchTab: true }, 0);
+    await vi.runAllTimersAsync();
+    expect(await result).toBe(gsUtils.STATUS_SUSPENDED);
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(1, expect.objectContaining({ action: 'initTab', quickInit: false }));
+  });
+
+  it('leaves a fully initialised page alone', async () => {
+    const result = gsTabCheckManager.queueTabCheckAsPromise(suspendedTab(1, { active: true }), { refetchTab: true }, 0);
+    await vi.runAllTimersAsync();
+    expect(await result).toBe(gsUtils.STATUS_SUSPENDED);
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(1, expect.objectContaining({ action: 'initTab' }));
   });
 
   it('leaves restored tabs created while the startup pass is pending to that pass', async () => {
