@@ -37,7 +37,6 @@
     "globals": "^17.6.0",
     "grunt": "^1.6.2",
     "grunt-cli": "^1.5.0",
-    "grunt-contrib-clean": "^2.0.1",
     "grunt-contrib-copy": "^1.0.0",
     "grunt-crx": "^2.0.0",
     "grunt-string-replace": "^1.3.3",
@@ -52,6 +51,9 @@
     "grunt": {
       "js-yaml": "^3.15.2"
     },
-    "js-yaml": "^4.3.2"
+    "js-yaml": "^4.3.2",
+    "grunt-crx": {
+      "crx": "^6.0.0"
+    }
   }
 }
