@@ -71,7 +71,8 @@ not block. If your change is about behaviour in the browser, add a case to
 - Fill in the PR template. Under "How it was tested", say what you ran, what you
   clicked and on which browser.
 - CI runs lint, the locale check, the unit tests and the build on every pull
-  request.
+  request, plus CodeQL (the JavaScript and the workflow files) and a review of any
+  dependency the PR adds, which fails on a high or critical advisory.
 
 ## Review
 
