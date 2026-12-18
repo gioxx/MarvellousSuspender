@@ -27,7 +27,7 @@ async function statusAfterKeydown(event) {
 
 const textarea = { tagName: 'TEXTAREA' };
 const richEditor = { tagName: 'DIV', isContentEditable: true };
-const KEY_1 = 49, KEY_7 = 55, KEY_A = 65, KEY_B = 66, KEY_C = 67, KEY_E = 69, KEY_V = 86, KEY_X = 88;
+const KEY_1 = 49, KEY_7 = 55, KEY_A = 65, KEY_B = 66, KEY_C = 67, KEY_E = 69, KEY_V = 86, KEY_X = 88, KEY_Z = 90;
 
 describe('form input detection (#346)', () => {
   it.each([
@@ -41,6 +41,7 @@ describe('form input detection (#346)', () => {
     ['Ctrl+Shift+7 (a list) in a rich text editor', { keyCode: KEY_7, ctrlKey: true, shiftKey: true, target: richEditor }],
     ['Cmd+Alt+1 (a heading) in a rich text editor', { keyCode: KEY_1, metaKey: true, altKey: true, target: richEditor }],
     ['Cmd+V in a rich text editor', { keyCode: KEY_V, metaKey: true, target: richEditor }],
+    ['Ctrl+Z in a text field', { keyCode: KEY_Z, ctrlKey: true, target: textarea }],
   ])('protects the tab after %s', async (_label, event) => {
     expect(await statusAfterKeydown(event)).toBe('formInput');
   });
@@ -48,6 +49,7 @@ describe('form input detection (#346)', () => {
   it.each([
     ['Ctrl+C in a text field', { keyCode: KEY_C, ctrlKey: true, target: textarea }],
     ['Cmd+C in a rich text editor', { keyCode: KEY_C, metaKey: true, target: richEditor }],
+    ['Cmd+A in a rich text editor', { keyCode: KEY_A, metaKey: true, target: richEditor }],
     ['Cmd+1 in a rich text editor', { keyCode: KEY_1, metaKey: true, target: richEditor }],
     ['Cmd+1 in a text field', { keyCode: KEY_1, metaKey: true, target: textarea }],
     ['a letter in a read-only field', { keyCode: KEY_A, target: { ...textarea, readOnly: true } }],

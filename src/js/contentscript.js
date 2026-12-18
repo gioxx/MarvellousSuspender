@@ -7,19 +7,15 @@
   let isIgnoreForms = false;
   let tempWhitelist = false;
 
-  // A keydown that leaves the field as it was: a shortcut (Ctrl/Cmd+C, Cmd+1) or any key in a
-  // read-only field (#346). Paste and cut do change it, and AltGr is reported as Ctrl+Alt.
-  // Rich text editors bind many more (Ctrl+B, Ctrl+Shift+7), so there only copy, select all
-  // and the tab-switching digits are taken as harmless.
+  // A keydown that leaves the field as it was (#346): any key in a read-only field, or a
+  // shortcut that only copies, selects all or switches tab (Ctrl/Cmd+C, A, digits). Every other
+  // shortcut may edit the text (paste, undo, macOS Ctrl+K, editor bindings), and AltGr is
+  // reported as Ctrl+Alt.
   function leavesFieldUnchanged(event) {
     const { keyCode, target } = event;
     if (target.readOnly === true) return true;
     if (!event.metaKey && (!event.ctrlKey || event.altKey)) return false;
-    if (target.isContentEditable) {
-      const isDigit = keyCode <= 57;
-      return !event.altKey && !event.shiftKey && (keyCode === 67 || keyCode === 65 || isDigit);
-    }
-    return keyCode !== 86 && keyCode !== 88;
+    return !event.altKey && !event.shiftKey && (keyCode === 67 || keyCode === 65 || keyCode <= 57);
   }
 
   function formInputListener(event) {
