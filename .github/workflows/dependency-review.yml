@@ -1,0 +1,24 @@
+name: Dependency review
+
+# Fails a pull request that adds a dependency with a known high or critical advisory.
+# The store zip carries no npm package (idb and snapdom are vendored copies, AGENTS.md),
+# so this guards the build and CI; idb is listed in package.json so its advisories show.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
