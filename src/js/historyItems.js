@@ -26,7 +26,7 @@ export const historyItems = (() => {
     const windowSuspend = createEl('a',     { class: 'groupLink resuspendLink', href: '#', }, gsUtils.getMessage('js_history_resuspend'));
     const windowReload  = createEl('a',     { class: 'groupLink reloadLink',    href: '#', }, gsUtils.getMessage('js_history_reload'));
     const sessionExport = createEl('a',     { class: 'groupLink exportLink',    href: '#', }, gsUtils.getMessage('js_history_export'));
-    const sessionDIV    = createEl('div',   { class: 'sessionContainer', });
+    const sessionDIV    = createEl('div',   { class: 'sessionContainer', 'data-session-id': session.sessionId });
 
     const sessionName = (sessionType === 'saved') ? session.name : gsUtils.getHumanDate(session.date);
     const sessionCounts = document.createElement('small');
@@ -80,7 +80,7 @@ export const historyItems = (() => {
     let linksSpan;
 
     if (tab.sessionId) {
-      linksSpan = createEl('div', { class: 'tabContainer', 'data-tabId': tab.id || tab.url, 'data-url': tab.url });
+      linksSpan = createEl('div', { class: 'tabContainer', 'data-tabId': tab.id || tab.url, 'data-window-id': tab.windowId, 'data-url': tab.url });
     }
     else {
       linksSpan = createEl('div', { class: 'tabContainer', 'data-url': tab.url });
@@ -113,6 +113,63 @@ export const historyItems = (() => {
     linksSpan.appendChild(listLink);
 
     return linksSpan;
+  }
+
+  // The view the Session Manager puts back after a redraw (#580). Pure, so tested alone.
+
+  /** The key of a tab row: tab ids repeat across the windows of an imported session. */
+  function tabRowKey(sessionId, windowId, tabId) {
+    return `${sessionId}|${windowId}|${tabId}`;
+  }
+
+  /**
+   * The first element, in document order, that reaches below the top of the viewport,
+   * with its offset from that top. Takes { key, top, bottom } boxes; null when none does.
+   */
+  function pickScrollAnchor(boxes) {
+    const box = boxes.find(({ bottom }) => bottom > 0);
+    return box ? { key: box.key, offset: box.top } : null;
+  }
+
+  /** The scroll position that brings the anchor back to the offset it was at. */
+  function anchoredScrollTop(scrollY, anchorTop, savedOffset) {
+    return scrollY + anchorTop - savedOffset;
+  }
+
+  /**
+   * Wraps an async task so that runs never overlap: asked while one is running, it runs
+   * once more after it, however many times it was asked meanwhile. Every caller gets the
+   * promise of the whole batch, which settles with the outcome of its last run.
+   */
+  function singleFlight(task) {
+    let running = null;
+    let again = false;
+    return function run() {
+      if (running) {
+        again = true;
+        return running;
+      }
+      running = (async () => {
+        try {
+          let failure;
+          do {
+            again = false;
+            failure = undefined;
+            try {
+              await task();
+            }
+            catch (error) {
+              failure = { error };
+            }
+          } while (again);
+          if (failure) throw failure.error;
+        }
+        finally {
+          running = null;
+        }
+      })();
+      return running;
+    };
   }
 
   function createSvgIcon(iconId, className) {
@@ -149,5 +206,9 @@ export const historyItems = (() => {
     createSessionHtml,
     createWindowHtml,
     createTabHtml,
+    tabRowKey,
+    pickScrollAnchor,
+    anchoredScrollTop,
+    singleFlight,
   };
 })();

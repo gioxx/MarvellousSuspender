@@ -746,6 +746,190 @@ describe('text from sessions and tabs', () => {
   });
 });
 
+describe('the Session Manager view, when the page gets focus back', () => {
+  const ROWS = 120;
+  const rowUrl = (id, n) => server.url(`page.html?${id}=${n}`);
+  const seeded = [];
+
+  const tabsOf = (id, count) => Array.from({ length: count }, (_, n) => ({ id: n + 1, url: rowUrl(id, n), title: `Row ${n}` }));
+
+  // A saved session with one window of tabs, each at its own fixture url. Saved sessions
+  // are listed in the order they were first saved.
+  async function seedSession(id, count = ROWS) {
+    const setup = await openExtensionPage('about.html', { background: true });
+    await cdp.evaluate(setup.sessionId, `import('./js/gsIndexedDb.js').then(({ gsIndexedDb }) => gsIndexedDb.addToSavedSessions({
+      sessionId: ${JSON.stringify(id)}, name: ${JSON.stringify(`View ${id}`)}, date: new Date().toISOString(),
+      windows: [{ id: 1, tabs: ${JSON.stringify(tabsOf(id, count))} }],
+    })).then(() => true)`);
+    seeded.push({ id, setup });
+  }
+
+  afterEach(async () => {
+    const done = seeded.splice(0);
+    for (const { id, setup } of done) {
+      await cdp.evaluate(setup.sessionId, `import('./js/gsIndexedDb.js')
+        .then(({ gsIndexedDb }) => gsIndexedDb.removeSessionFromHistory(${JSON.stringify(id)})).then(() => true)`).catch(() => {});
+    }
+  });
+
+  const header = (id) => `[...document.querySelectorAll('.sessionContainer')].find((el) => el.dataset.sessionId === ${JSON.stringify(id)})`;
+  const row = (id, n) => `document.querySelector(${JSON.stringify(`.tabContainer[data-url="${rowUrl(id, n)}"]`)})`;
+
+  // Opens the Session Manager, expands the sessions and puts row 60 of the last one 100px
+  // under the top.
+  async function openExpanded(...ids) {
+    const id = ids.at(-1);
+    const tab = await openExtensionPage('history.html');
+    for (const each of ids) {
+      await waitFor('the seeded session to be listed', () => cdp.evaluate(tab.sessionId, `!!${header(each)}`));
+      await cdp.evaluate(tab.sessionId, `${header(each)}.querySelector('.sessionLink').click(), true`);
+      await waitFor('the seeded session to be expanded', () => cdp.evaluate(tab.sessionId,
+        `${header(each)}.querySelectorAll('.tabContainer').length > 0`));
+    }
+    await waitFor('the last session to be expanded', () => cdp.evaluate(tab.sessionId,
+      `${header(id)}.querySelectorAll('.tabContainer').length === ${ROWS}`));
+    const before = await cdp.evaluate(tab.sessionId, `(() => {
+      const target = ${row(id, 60)};
+      window.scrollTo({ top: window.scrollY + target.getBoundingClientRect().top - 100, behavior: 'instant' });
+      ${header(id)}.e2eBeforeFocus = true;
+      return { top: target.getBoundingClientRect().top, scrollY: window.scrollY };
+    })()`);
+    expect(before.top).toBeCloseTo(100, 0);
+    expect(before.scrollY).toBeGreaterThan(500);
+    return tab;
+  }
+
+  // What the page shows once the redraw that followed the focus has replaced the header.
+  const VIEW = (id) => `(() => {
+    const el = ${header(id)};
+    if (!el || el.e2eBeforeFocus) return null;
+    const ids = [...document.querySelectorAll('.sessionContainer')].map((container) => container.dataset.sessionId);
+    const highlighted = [...document.querySelectorAll('.tabContainer.lastOpened')];
+    return {
+      rows: el.querySelectorAll('.tabContainer').length,
+      top: Math.round(${row(id, 60)}?.getBoundingClientRect().top ?? NaN),
+      highlighted: highlighted.map((container) => container.dataset.url),
+      ariaCurrent: highlighted.map((container) => container.querySelector('a.historyLink')?.getAttribute('aria-current')),
+      headers: ids.filter((sessionId) => sessionId === ${JSON.stringify(id)}).length,
+      duplicates: ids.length - new Set(ids).size,
+    };
+  })()`;
+
+  it('keeps the sessions expanded, the scroll anchored and the opened row highlighted', async () => {
+    const above = '_e2eView580above';
+    const id = '_e2eView580';
+    await seedSession(above, 10);
+    await seedSession(id);
+    const tab = await openExpanded(above, id);
+
+    // a real click: the row opens its page in a new foreground tab
+    const opened = rowUrl(id, 62);
+    await cdp.click(tab.sessionId, `.tabContainer[data-url="${opened}"] a.historyLink`);
+    const target = await waitFor('the row to open in a new tab', async () => (await cdp.targets())
+      .find(({ type, url }) => type === 'page' && url === opened));
+    openTabs.push({ targetId: target.targetId });
+
+    // meanwhile the session listed above gets 20 more tabs, which push the rows below down
+    await cdp.evaluate(tab.sessionId, `import('./js/gsIndexedDb.js').then(async ({ gsIndexedDb }) => {
+      const session = await gsIndexedDb.fetchSessionBySessionId(${JSON.stringify(above)});
+      session.windows[0].tabs = ${JSON.stringify(tabsOf(above, 30))};
+      await gsIndexedDb.updateSession(session);
+      return true;
+    })`);
+
+    // back to the Session Manager, the browser's way and the page's way
+    await cdp.activate({ targetId: target.targetId });
+    await cdp.activate(tab);
+    await cdp.evaluate(tab.sessionId, 'window.dispatchEvent(new Event("focus")), true');
+
+    const expected = { rows: ROWS, highlighted: [opened], ariaCurrent: ['true'], headers: 1, duplicates: 0 };
+    const view = await waitFor('the redrawn view', () => cdp.evaluate(tab.sessionId, VIEW(id)));
+    expect(view).toMatchObject(expected);
+    expect(Math.abs(view.top - 100)).toBeLessThanOrEqual(3);
+    expect(await cdp.evaluate(tab.sessionId, `${header(above)}.querySelectorAll('.tabContainer').length`)).toBe(30);
+
+    // a focus the browser delivers late redraws again, to the same view
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const settled = await cdp.evaluate(tab.sessionId, VIEW(id));
+    expect(settled).toMatchObject(expected);
+    expect(Math.abs(settled.top - 100)).toBeLessThanOrEqual(3);
+  });
+
+  it('drops an expanded session deleted before the focus, without an error', async () => {
+    const id = '_e2eView580gone';
+    await seedSession(id);
+    const tab = await openExpanded(id);
+    const thrownBefore = cdp.exceptions().length;
+
+    await cdp.evaluate(tab.sessionId, `import('./js/gsIndexedDb.js')
+      .then(({ gsIndexedDb }) => gsIndexedDb.removeSessionFromHistory(${JSON.stringify(id)})).then(() => true)`);
+    await cdp.evaluate(tab.sessionId, 'window.dispatchEvent(new Event("focus")), true');
+
+    await waitFor('the deleted session to be gone', () => cdp.evaluate(tab.sessionId, `!${header(id)}`));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const view = await cdp.evaluate(tab.sessionId, `(() => {
+      const ids = [...document.querySelectorAll('.sessionContainer')].map((container) => container.dataset.sessionId);
+      return {
+        gone: !${header(id)} && !${row(id, 60)},
+        listed: ids.length > 0,
+        duplicates: ids.length - new Set(ids).size,
+        inRange: window.scrollY <= document.documentElement.scrollHeight - window.innerHeight,
+      };
+    })()`);
+    expect(view).toEqual({ gone: true, listed: true, duplicates: 0, inRange: true });
+    expect(cdp.exceptions().slice(thrownBefore)).toEqual([]);
+  });
+
+  it('runs overlapping redraws one after the other, and once more for all that came during one', async () => {
+    const id = '_e2eView580overlap';
+    await seedSession(id);
+    const tab = await openExtensionPage('history.html');
+    await waitFor('the seeded session to be listed', () => cdp.evaluate(tab.sessionId, `!!${header(id)}`));
+
+    // every redraw reads the saved sessions once: count the reads, and how many overlap
+    await cdp.evaluate(tab.sessionId, `import('./js/gsIndexedDb.js').then(({ gsIndexedDb }) => {
+      const original = gsIndexedDb.fetchSavedSessions;
+      const probe = globalThis.e2eReads = { calls: 0, active: 0, max: 0, restore: () => { gsIndexedDb.fetchSavedSessions = original; } };
+      gsIndexedDb.fetchSavedSessions = async function(...args) {
+        probe.calls++;
+        probe.active++;
+        probe.max = Math.max(probe.max, probe.active);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          return await original.apply(this, args);
+        }
+        finally {
+          probe.active--;
+        }
+      };
+      return true;
+    })`);
+    try {
+      // whatever the page load started is over first
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await waitFor('the redraws of the page load to end', () => cdp.evaluate(tab.sessionId, 'e2eReads.active === 0'));
+      await cdp.evaluate(tab.sessionId, 'Object.assign(e2eReads, { calls: 0, max: 0 }), true');
+
+      await cdp.evaluate(tab.sessionId, '[1, 2, 3].forEach(() => window.dispatchEvent(new Event("focus"))), true');
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await waitFor('the redraws to end', () => cdp.evaluate(tab.sessionId, 'e2eReads.active === 0'));
+
+      const seen = await cdp.evaluate(tab.sessionId, `(() => {
+        const ids = [...document.querySelectorAll('.sessionContainer')].map((container) => container.dataset.sessionId);
+        return {
+          calls: e2eReads.calls, max: e2eReads.max,
+          headers: ids.filter((sessionId) => sessionId === ${JSON.stringify(id)}).length,
+          duplicates: ids.length - new Set(ids).size,
+        };
+      })()`);
+      expect(seen).toEqual({ calls: 2, max: 1, headers: 1, duplicates: 0 });
+    }
+    finally {
+      await cdp.evaluate(tab.sessionId, 'e2eReads.restore(), true').catch(() => {});
+    }
+  });
+});
+
 describe('the stores that keep one row per url', () => {
   // Run inside an extension page, against the module the package ships and the browser's
   // own IndexedDB: when a transaction commits, and what an abort rolls back, is the

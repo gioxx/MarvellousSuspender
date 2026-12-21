@@ -1154,6 +1154,17 @@ a.historyLink:hover {
   text-decoration: underline;
 }
 
+/* The row last opened from the Session Manager, kept across its redraws (#580) */
+.tabContainer.lastOpened {
+  background: var(--accent);
+  box-shadow: inset 3px 0 0 var(--primary);
+  border-radius: var(--radius-sm);
+}
+
+.tabContainer.lastOpened a.historyLink {
+  font-weight: 600;
+}
+
 .windowContainer {
   font-weight: 600;
   font-family: var(--font-mono);

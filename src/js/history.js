@@ -87,7 +87,7 @@ import  { historyUtils }          from './historyUtils.js';
       return;
     }
 
-    gsIndexedDb
+    return gsIndexedDb
       .fetchSessionBySessionId(sessionId)
       .then(async function(curSession) {
         if (!curSession || !curSession.windows) {
@@ -121,7 +121,71 @@ import  { historyUtils }          from './historyUtils.js';
             sessionContentsEl.appendChild(tabEl);
           }
         }
+        markOpenedRow(sessionContentsEl);
       });
+  }
+
+  // The view a redraw puts back (#580): the expanded sessions, the row or session at the
+  // top of the viewport, and the row last opened, highlighted. For the life of the page.
+  let openedRowKey = null;
+
+  function rowKeyOf(tabEl) {
+    const sessionId = tabEl.closest('.sessionContainer')?.dataset.sessionId;
+    return historyItems.tabRowKey(sessionId, tabEl.dataset.windowId, tabEl.dataset.tabid);
+  }
+
+  function markOpenedRow(root) {
+    for (const tabEl of root.querySelectorAll('.tabContainer')) {
+      const opened = openedRowKey !== null && rowKeyOf(tabEl) === openedRowKey;
+      tabEl.classList.toggle('lastOpened', opened);
+      const link = tabEl.querySelector('a.historyLink');
+      if (opened) link?.setAttribute('aria-current', 'true');
+      else link?.removeAttribute('aria-current');
+    }
+  }
+
+  function onRowOpened(event) {
+    if (event.type === 'auxclick' && event.button !== 1) return;
+    const tabEl = event.target.closest?.('a.historyLink')?.closest('.tabContainer');
+    if (!tabEl) return;
+    openedRowKey = rowKeyOf(tabEl);
+    markOpenedRow(document);
+  }
+  document.addEventListener('click', onRowOpened);
+  document.addEventListener('auxclick', onRowOpened);
+
+  function expandedSessionIds() {
+    return new Set([...document.querySelectorAll('.sessionContainer')]
+      .filter((sessionEl) => sessionEl.querySelector('.sessionContents')?.childElementCount > 0)
+      .map((sessionEl) => sessionEl.dataset.sessionId));
+  }
+
+  const ANCHORS = '.sessionContainer > .sessionLink, .tabContainer';
+
+  function anchorKeyOf(el) {
+    return el.classList.contains('tabContainer')
+      ? `row:${rowKeyOf(el)}`
+      : `session:${el.closest('.sessionContainer').dataset.sessionId}`;
+  }
+
+  function captureScrollAnchor() {
+    const boxes = [...document.querySelectorAll(ANCHORS)].map((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { key: anchorKeyOf(el), top, bottom };
+    });
+    return { anchor: historyItems.pickScrollAnchor(boxes), scrollY: window.scrollY };
+  }
+
+  function restoreScrollAnchor({ anchor, scrollY }) {
+    const anchorEl = anchor && [...document.querySelectorAll(ANCHORS)].find((el) => anchorKeyOf(el) === anchor.key);
+    if (!anchorEl) {
+      // gone with its session or tab: back to the old position, as far as the page allows
+      window.scrollTo({ top: scrollY, behavior: 'instant' });
+      return;
+    }
+    const anchorTop = anchorEl.getBoundingClientRect().top; // lays the new lists out first
+    const top = historyItems.anchoredScrollTop(window.scrollY, anchorTop, anchor.offset);
+    window.scrollTo({ top, behavior: 'instant' });
   }
 
   function addClickListenerToElement(element, func) {
@@ -225,7 +289,11 @@ import  { historyUtils }          from './historyUtils.js';
     return tabEl;
   }
 
-  async function render() {
+  // One redraw at a time: the focus that comes with a tab switch, a dialog closing or the
+  // page load could start a second one halfway through the first (#580).
+  const render = historyItems.singleFlight(renderPage);
+
+  async function renderPage() {
 
     await gsSession.updateCurrentSession();
 
@@ -236,19 +304,19 @@ import  { historyUtils }          from './historyUtils.js';
       importSessionActionEl = document.getElementById('importSessionAction'),
       firstSession = true;
 
-    currentDiv.innerHTML = '';
-    sessionsDiv.innerHTML = '';
-    historyDiv.innerHTML = '';
+    // Built off the page and swapped in at once (#580): emptying the lists first collapsed
+    // the page, which sent the scroll back to the top.
+    const currentEls = [], sessionsEls = [], historyEls = [];
 
     const currentSessions = await gsIndexedDb.fetchCurrentSessions();
     for (const session of currentSessions) {
       gsUtils.removeInternalUrlsFromSession(session);
       const sessionEl = await createSessionElement(session);
       if (firstSession) {
-        currentDiv.appendChild(sessionEl);
+        currentEls.push(sessionEl);
         firstSession = false;
       } else {
-        sessionsDiv.appendChild(sessionEl);
+        sessionsEls.push(sessionEl);
       }
     };
 
@@ -256,8 +324,21 @@ import  { historyUtils }          from './historyUtils.js';
     for (const session of savedSessions) {
       gsUtils.removeInternalUrlsFromSession(session);
       const sessionEl = await createSessionElement(session);
-      historyDiv.appendChild(sessionEl);
+      historyEls.push(sessionEl);
     };
+
+    // A session that is gone is not in the new lists, so it is not expanded again; one that
+    // fails to expand is still listed.
+    const expanded = expandedSessionIds();
+    await Promise.allSettled([...currentEls, ...sessionsEls, ...historyEls]
+      .filter((sessionEl) => expanded.has(sessionEl.dataset.sessionId))
+      .map((sessionEl) => toggleSession(sessionEl, sessionEl.dataset.sessionId)));
+
+    const view = captureScrollAnchor();
+    currentDiv.replaceChildren(...currentEls);
+    sessionsDiv.replaceChildren(...sessionsEls);
+    historyDiv.replaceChildren(...historyEls);
+    restoreScrollAnchor(view);
 
     importSessionActionEl.addEventListener( 'change', historyUtils.importSession, false );
     importSessionEl.onclick = function() {
