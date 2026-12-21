@@ -28,23 +28,50 @@ describe('gsUtils.isBrokenGroupedDiscardedTab', () => {
 });
 
 describe('gsUtils.findSavedSuspendedUrls', () => {
-  const newtab   = (id, windowId, index) => ({ id, windowId, index, groupId: 7, url: 'chrome://newtab/' });
+  // Group ids change across a restart, so a group is recognised by its title and colour.
+  const work     = { id: 7, title: 'Work', color: 'blue' };
+  const groups   = { 7: work, 9: { id: 9, title: 'Fun', color: 'red' }, 11: { id: 11, title: '', color: 'grey' },
+    13: { id: 13, title: 'Work', color: 'red' }, 15: { id: 15, title: 'Fun', color: 'blue' } };
+  const newtab   = (id, windowId, index, groupId = 7) => ({ id, windowId, index, groupId, url: 'chrome://newtab/' });
   const sessions = [
-    { sessionId: 'current', windows: [{ id: 1, tabs: [{ index: 1, url: suspended }] }] },
+    { sessionId: 'current', windows: [{ id: 1, tabs: [{ index: 1, groupId: 2, url: suspended }] }],
+      tabGroups: [{ id: 2, title: 'Work', color: 'blue' }] },
     { sessionId: 'old',     windows: [
-      { id: 50, tabs: [{ index: 0, url: 'https://example.com/' }] },
-      { id: 40, tabs: [{ index: 1, url: suspended }] },
-    ] },
+      { id: 50, tabs: [{ index: 0, groupId: -1, url: 'https://example.com/' }] },
+      { id: 40, tabs: [{ index: 1, groupId: 3, url: suspended }, { index: 2, groupId: -1, url: suspended },
+        { index: 3, groupId: 4, url: suspended }] },
+    ], tabGroups: [{ id: 3, title: 'Work', color: 'blue' }, { id: 4, title: '', color: 'grey' }] },
   ];
 
-  it('matches a New Tab page at a position that held a suspended tab in a saved session', () => {
-    const urls = gsUtils.findSavedSuspendedUrls([newtab(10, 3, 1)], [3, 8], sessions, 'current');
+  it('matches a New Tab page where a saved session had a suspended tab in the same group', () => {
+    const urls = gsUtils.findSavedSuspendedUrls([newtab(10, 3, 1)], [3, 8], sessions, 'current', groups);
     expect([...urls]).toEqual([[10, suspended]]);
   });
 
+  it('matches an untitled group by its colour', () => {
+    const urls = gsUtils.findSavedSuspendedUrls([newtab(15, 3, 3, 11)], [3, 8], sessions, 'current', groups);
+    expect([...urls]).toEqual([[15, suspended]]);
+  });
+
   it('skips real New Tab pages: wrong index, wrong window rank, unsuspended or current-session tab', () => {
-    const tabs = [newtab(11, 3, 2), newtab(12, 8, 1), newtab(13, 8, 0), newtab(14, 99, 1)];
-    expect(gsUtils.findSavedSuspendedUrls(tabs, [3, 8], sessions, 'current').size).toBe(0);
-    expect(gsUtils.findSavedSuspendedUrls([newtab(10, 3, 1)], [3], sessions.slice(0, 1), 'current').size).toBe(0);
+    const tabs = [newtab(11, 3, 4), newtab(12, 8, 1), newtab(13, 8, 0), newtab(14, 99, 1)];
+    expect(gsUtils.findSavedSuspendedUrls(tabs, [3, 8], sessions, 'current', groups).size).toBe(0);
+    expect(gsUtils.findSavedSuspendedUrls([newtab(10, 3, 1)], [3], sessions.slice(0, 1), 'current', groups).size).toBe(0);
+  });
+
+  // #565: position alone also matched a New Tab page the user opened in a group
+  it('skips a real New Tab page in another group at a position that held a suspended tab', () => {
+    const tabs = [newtab(20, 3, 1, 9), newtab(21, 3, 3, 7), newtab(25, 3, 1, 13), newtab(26, 3, 1, 15)];
+    expect(gsUtils.findSavedSuspendedUrls(tabs, [3, 8], sessions, 'current', groups).size).toBe(0);
+  });
+
+  it('skips a real New Tab page where the saved suspended tab was not in a group', () => {
+    expect(gsUtils.findSavedSuspendedUrls([newtab(22, 3, 2)], [3, 8], sessions, 'current', groups).size).toBe(0);
+  });
+
+  it('skips a New Tab page whose group is unknown, or whose saved group was not stored', () => {
+    expect(gsUtils.findSavedSuspendedUrls([newtab(23, 3, 1, 42)], [3, 8], sessions, 'current', groups).size).toBe(0);
+    const noGroups = sessions.map(({ tabGroups, ...s }) => s);
+    expect(gsUtils.findSavedSuspendedUrls([newtab(24, 3, 1)], [3, 8], noGroups, 'current', groups).size).toBe(0);
   });
 });

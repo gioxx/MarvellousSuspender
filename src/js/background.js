@@ -894,11 +894,15 @@ import  { tgs }                   from './tgs.js';
       }
     });
     // a never-suspend group is matched by title and color (#133), so track both as they change
+    // The saved session keeps each group's title and colour, which Tab Health matches a
+    // grouped New Tab page by (#565), so it is saved again when they change.
     chrome.tabGroups.onCreated.addListener(async (group) => {
+      tgs.queueSessionTimer();
       await tgs.handleTabGroupCreated(group);
     });
     // awaited: the returned promise keeps the worker up for the write a rename triggers
     chrome.tabGroups.onUpdated.addListener(async (group) => {
+      tgs.queueSessionTimer();
       await tgs.handleTabGroupUpdated(group);
     });
     chrome.tabGroups.onRemoved.addListener(async (group) => {
