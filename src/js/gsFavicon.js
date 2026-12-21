@@ -420,20 +420,16 @@ export const gsFavicon = (() => {
           const origDataArray = imageData.data;
 
           const fuzzy     = 0.1;
-          let   r         = 0;
-          let   g         = 0;
-          let   b         = 0;
-          let   a         = 0;
           let   light     = 0;
           let   dark      = 0;
           let   maxAlpha  = 0;
           let   maxRGB    = 0;
 
           for (let x = 0; x < origDataArray.length; x += 4) {
-            r = origDataArray[x];
-            g = origDataArray[x + 1];
-            b = origDataArray[x + 2];
-            a = origDataArray[x + 3];
+            const r = origDataArray[x];
+            const g = origDataArray[x + 1];
+            const b = origDataArray[x + 2];
+            const a = origDataArray[x + 3];
 
             const localMaxRgb = Math.max(Math.max(r, g), b);
             if (localMaxRgb < 128 || a < 128) dark++;

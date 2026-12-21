@@ -23,6 +23,9 @@ updates:
       # together with package.json (AGENTS.md). Security alerts still cover it.
       - dependency-name: idb
     groups:
+      # eslint and @eslint/js share a major: split, one PR's lint fails without the other.
+      eslint:
+        patterns: ['eslint', '@eslint/*']
       dev-minor-and-patch:
         dependency-type: development
         update-types: [minor, patch]
