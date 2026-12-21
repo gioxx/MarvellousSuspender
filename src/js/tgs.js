@@ -1123,7 +1123,8 @@ export const tgs = (function() {
         if (gsUtils.isNormalTab(tab, true)) {
           let contentScriptStatus = await getContentScriptStatus(tab.id);
           if (!contentScriptStatus) {
-            contentScriptStatus = await gsTabCheckManager.queueTabCheckAsPromise( tab, {}, 0 );
+            contentScriptStatus = await queueTabCheckUnlessCancelled(tab);
+            if (contentScriptStatus === TAB_CHECK_CANCELLED) return;
           }
           gsUtils.log( tab.id, 'Content script status', contentScriptStatus );
         }
@@ -1599,7 +1600,8 @@ export const tgs = (function() {
     if (gsUtils.isNormalTab(focusedTab, true)) {
       contentScriptStatus = await getContentScriptStatus(focusedTab.id);
       if (!contentScriptStatus) {
-        contentScriptStatus = await gsTabCheckManager.queueTabCheckAsPromise( focusedTab, {}, 0 );
+        contentScriptStatus = await queueTabCheckUnlessCancelled(focusedTab);
+        if (contentScriptStatus === TAB_CHECK_CANCELLED) return;
       }
       gsUtils.log( focusedTab.id, 'tgs', 'getContentScriptStatus', contentScriptStatus );
     }
@@ -1795,6 +1797,21 @@ export const tgs = (function() {
         });
       }
     });
+  }
+
+  // Suspending a tab cancels its queued check (executeTabSuspension()), and a tab suspended
+  // right after it loads or gains focus is still being checked by the handler that saw that.
+  // The cancellation is not an error there: the handler stops, since the rest of it would
+  // work from the tab as it was before the suspension (#615).
+  const TAB_CHECK_CANCELLED = Symbol('tab check cancelled');
+  async function queueTabCheckUnlessCancelled(tab) {
+    try {
+      return await gsTabCheckManager.queueTabCheckAsPromise(tab, {}, 0);
+    }
+    catch (error) {
+      gsUtils.log(tab.id, 'tgs', 'tab check did not finish', error);
+      return TAB_CHECK_CANCELLED;
+    }
   }
 
   //possible suspension states are:
