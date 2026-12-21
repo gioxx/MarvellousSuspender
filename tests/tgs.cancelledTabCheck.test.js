@@ -36,13 +36,17 @@ afterEach(() => {
 });
 
 describe('a tab check cancelled by a suspension (#615)', () => {
-  it('does not reject the handler of a tab that finished loading', async () => {
+  // The rest of each handler would work from the tab as it was before the suspension.
+  it('stops the handler of a tab that finished loading, without rejecting', async () => {
+    const init = vi.spyOn(gsMessages, 'sendInitTabToContentScript').mockImplementation(() => {});
     await expect(tgs.handleUnsuspendedTabStateChanged(tab, { status: 'complete' })).resolves.not.toThrow();
     expect(gsTabCheckManager.queueTabCheckAsPromise).toHaveBeenCalledWith(tab, {}, 0);
+    expect(init).not.toHaveBeenCalled();
   });
 
-  it('does not reject the handler of a tab that gained focus', async () => {
+  it('stops the handler of a tab that gained focus, without rejecting', async () => {
     await expect(tgs.handleTabFocusChanged(tab.id, tab.windowId)).resolves.not.toThrow();
     expect(gsTabCheckManager.queueTabCheckAsPromise).toHaveBeenCalledWith(tab, {}, 0);
+    expect(chrome.action.setIcon).not.toHaveBeenCalled();
   });
 });
