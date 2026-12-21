@@ -32,7 +32,7 @@
   "devDependencies": {
     "@eslint/js": "~9.39.4",
     "@types/chrome": "^0.3.10",
-    "eslint": "~9.39.4",
+    "eslint": "~10.17.0",
     "eslint-plugin-promise": "^7.2.1",
     "globals": "^17.15.0",
     "grunt": "^1.6.3",
