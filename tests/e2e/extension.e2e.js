@@ -230,6 +230,41 @@ describe('suspending and unsuspending', () => {
   });
 });
 
+describe('a background tab that only had its quick setup', () => {
+  // With "discard after suspend" on, a background placeholder gets a quick init without
+  // its click handlers, because it is about to be discarded. Opened before the discard,
+  // it has to finish its setup and wake on a click (#593).
+  it('wakes on a click once it is opened', async () => {
+    const setDiscardAfterSuspend = (value) => cdp.evaluate(worker, `
+      chrome.storage.local.get('gsSettings').then(({ gsSettings }) =>
+        chrome.storage.local.set({ gsSettings: { ...gsSettings, discardAfterSuspend: ${value} } })).then(() => true)
+    `);
+    await setDiscardAfterSuspend(true);
+    try {
+      const front = await openPage();
+      await cdp.activate(front);
+      const target = server.url('other.html');
+      const tab = await openTab(placeholder(target, 'Quick'), { background: true });
+      const sessionId = await cdp.attach(tab.targetId);
+      // The quick init sets the session id and returns before the handlers and the url
+      // link. Localisation unhides the page anyway, and a visible page is what the check on
+      // focus accepts: opened before that, the tab would be reinitialised and pass.
+      await waitFor('the quick init to have run and the page to be shown', () => cdp.evaluate(sessionId, `
+        document.readyState === 'complete' && !!document.sessionId && document.body.classList.contains('visible')
+      `));
+      expect(await cdp.evaluate(sessionId, 'document.getElementById("gsTopBarUrl").hasAttribute("href")')).toBe(false);
+
+      await cdp.activate(tab);
+      await waitFor('the placeholder to be ready for a click', () => cdp.evaluate(sessionId, PLACEHOLDER_READY));
+      await cdp.click(sessionId, '#suspendedMsg');
+      await cdp.waitForUrl(tab.targetId, 'the tab to be unsuspended', (url) => url === target);
+    }
+    finally {
+      await setDiscardAfterSuspend(false);
+    }
+  });
+});
+
 describe('the popup', () => {
   // The status line has a link only for some states; the click handler for that state
   // belongs on that link and on nothing else on the page.

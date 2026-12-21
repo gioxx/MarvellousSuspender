@@ -490,7 +490,9 @@ export const gsTabCheckManager = (function() {
     const sessionId = await gsSession.getSessionId();
     const tabSessionOk = suspendInfo.sessionId === sessionId;
     const tabBasicsOk = ensureSuspendedTabTitleAndFaviconSet(tab);
-    const tabVisibleOk = attemptDiscarding || suspendInfo.isVisible;
+    // A quick init (for a tab about to be discarded) leaves out the click handlers while the
+    // page still turns visible: a tab kept must have had the full one (#593).
+    const tabVisibleOk = attemptDiscarding || (suspendInfo.isVisible && suspendInfo.isInitialised);
     const tabChecksOk = tabSessionOk && tabBasicsOk && tabVisibleOk;
 
     let reinitialised = false;

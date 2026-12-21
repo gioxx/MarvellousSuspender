@@ -234,6 +234,24 @@ import  { tgs }                   from './tgs.js';
   // on setUnloadTabHandler for why that read can't happen there).
   let _reloadUnsuspendBackground = false;
 
+  // Set once the unsuspend click handlers are attached. A quick init leaves them out, and
+  // the page turns visible anyway (localisation unhides it), so the check on focus asks
+  // for this, not for visibility alone (#593).
+  let _handlersAttached = false;
+
+  // What a quick init skipped, kept until the page is shown: a tab opened before the
+  // browser discards it finishes its own setup then (#593).
+  let _deferredInit = null;
+  let _fullInitsRunning = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !_deferredInit) return;
+    const { tab, sessionId } = _deferredInit;
+    _deferredInit = null;
+    initTab(tab, sessionId, false).catch((error) => {
+      gsUtils.warning('suspended', 'deferred initTab', error);
+    });
+  });
+
   // gsStorage persists all options as one blob under the 'gsSettings' key (see
   // gsStorage.saveSettings), not as individual per-option keys, so the change has to be
   // picked out of that blob's newValue rather than matched by RELOAD_UNSUSPEND_BACKGROUND
@@ -342,51 +360,64 @@ import  { tgs }                   from './tgs.js';
     // the beforeunload listener the "reload also unsuspends background tabs" option
     // depends on — a background tab suspended with "Discard after suspend" on always
     // takes this path, silently defeating that option regardless of its own state.
-    if (quickInit) return;
-
-    const originalUrl = gsUtils.getOriginalUrl(suspendedUrl);
-
-    // Add event listeners
-    await setUnsuspendTabHandlers(tab);
-
-    // Set imagePreview
-    const previewMode = options[gsStorage.SCREEN_CAPTURE];
-    const previewUriPromise = getPreviewUri(suspendedUrl, previewMode);
-    const suspendReasonIntPromise = tgs.getTabStatePropForTabId(tab.id, tgs.STATE_SUSPEND_REASON);
-
-    const previewUri = await previewUriPromise;
-    await toggleImagePreviewVisibility( tab, previewMode, previewUri, );
-
-    // Set theme
-    const theme = options[gsStorage.THEME];
-    const isLowContrastFavicon = faviconMeta.isDark;
-    setTheme(theme, isLowContrastFavicon);
-
-    // Set url
-    setUrl(originalUrl);
-
-    // Set reason
-    let suspendReason = null;
-    const suspendReasonInt = await suspendReasonIntPromise;
-    if (suspendReasonInt === 3) {
-      suspendReason = gsUtils.getMessage('js_suspended_low_memory');
+    // A page already on screen gets the full setup now: nothing would complete it later.
+    if (quickInit && document.visibilityState !== 'visible') {
+      _deferredInit = { tab, sessionId };
+      return;
     }
-    setReason(suspendReason);
+    _deferredInit = null;
+    // Counted as initialised while it runs: the check on focus would otherwise start a
+    // second full init alongside this one.
+    _fullInitsRunning++;
+    try {
+      const originalUrl = gsUtils.getOriginalUrl(suspendedUrl);
 
-    // Show the view
-    // NOTE: must not be gated behind setCommand()/chrome.commands.getAll() below, that
-    // call can be slow (#320), and unsuspend click handlers are already attached above,
-    // so there's no reason to keep the page hidden/non-interactive while waiting on it.
-    showContents();
+      // Add event listeners
+      await setUnsuspendTabHandlers(tab);
+      _handlersAttached = true;
 
-    // Set scrollPosition (must come after showing page contents)
-    const scrollPosition = gsUtils.getSuspendedScrollPosition(suspendedUrl);
-    setScrollPosition(scrollPosition, previewMode);
-    await tgs.setTabStatePropForTabId(tab.id, tgs.STATE_SCROLL_POS, scrollPosition);
-    // const whitelisted = gsUtils.checkWhiteList(originalUrl);
+      // Set imagePreview
+      const previewMode = options[gsStorage.SCREEN_CAPTURE];
+      const previewUriPromise = getPreviewUri(suspendedUrl, previewMode);
+      const suspendReasonIntPromise = tgs.getTabStatePropForTabId(tab.id, tgs.STATE_SUSPEND_REASON);
 
-    // Set command (cosmetic hotkey label only, fetched after the page is already visible/interactive)
-    setCommand(await tgs.getSuspensionToggleHotkey());
+      const previewUri = await previewUriPromise;
+      await toggleImagePreviewVisibility( tab, previewMode, previewUri, );
+
+      // Set theme
+      const theme = options[gsStorage.THEME];
+      const isLowContrastFavicon = faviconMeta.isDark;
+      setTheme(theme, isLowContrastFavicon);
+
+      // Set url
+      setUrl(originalUrl);
+
+      // Set reason
+      let suspendReason = null;
+      const suspendReasonInt = await suspendReasonIntPromise;
+      if (suspendReasonInt === 3) {
+        suspendReason = gsUtils.getMessage('js_suspended_low_memory');
+      }
+      setReason(suspendReason);
+
+      // Show the view
+      // NOTE: must not be gated behind setCommand()/chrome.commands.getAll() below, that
+      // call can be slow (#320), and unsuspend click handlers are already attached above,
+      // so there's no reason to keep the page hidden/non-interactive while waiting on it.
+      showContents();
+
+      // Set scrollPosition (must come after showing page contents)
+      const scrollPosition = gsUtils.getSuspendedScrollPosition(suspendedUrl);
+      setScrollPosition(scrollPosition, previewMode);
+      await tgs.setTabStatePropForTabId(tab.id, tgs.STATE_SCROLL_POS, scrollPosition);
+      // const whitelisted = gsUtils.checkWhiteList(originalUrl);
+
+      // Set command (cosmetic hotkey label only, fetched after the page is already visible/interactive)
+      setCommand(await tgs.getSuspensionToggleHotkey());
+    }
+    finally {
+      _fullInitsRunning--;
+    }
   }
 
 
@@ -472,7 +503,7 @@ import  { tgs }                   from './tgs.js';
         if (bodyEl) {
           isVisible = bodyEl.classList.contains('visible');
         }
-        sendResponse({ sessionId: document.sessionId, isVisible });
+        sendResponse({ sessionId: document.sessionId, isVisible, isInitialised: _handlersAttached || _fullInitsRunning > 0 });
         break;
       }
       case 'updateCommand' : {
