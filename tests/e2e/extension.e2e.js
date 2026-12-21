@@ -418,6 +418,51 @@ describe('the preview of a placeholder', () => {
   });
 });
 
+describe('a message sent to the whole extension', () => {
+  // A bare runtime.sendMessage reaches every suspended page. One the page does not handle
+  // must not be logged there: with captureLogs on, each of hundreds of pages wrote it to
+  // IndexedDB (#583).
+  it('is not logged by a suspended page that ignores it', async () => {
+    const setCaptureLogs = (value) => cdp.evaluate(worker, `
+      chrome.storage.local.set({ gsCaptureVerbose: ${value} }).then(() => true)
+    `);
+    await setCaptureLogs(true);
+    try {
+      const tab = await openTab(placeholder(server.url('other.html'), 'Quiet'));
+      await waitFor('the placeholder to be ready', () => cdp.evaluate(tab.sessionId, PLACEHOLDER_READY));
+      const sender = await openExtensionPage('about.html', { background: true });
+      await cdp.evaluate(sender.sessionId, `
+        chrome.runtime.sendMessage({ action: 'reportTabState', status: 'normal' }).catch(() => {}); true
+      `);
+      // A message the page does handle, so the test shows the page is logging at all.
+      await cdp.evaluate(worker, `
+        chrome.tabs.query({})
+          .then((tabs) => tabs.find((t) => t.url.includes('ttl=Quiet')))
+          .then((quiet) => chrome.tabs.sendMessage(quiet.id, { action: 'updateCommand' }))
+          .then(() => true)
+      `);
+      const suspendedEntries = () => cdp.evaluate(sender.sessionId, `new Promise((resolve) => {
+        const request = indexedDB.open('tgs');
+        request.onsuccess = () => {
+          const all = request.result.transaction('gsLogEntries').objectStore('gsLogEntries').getAll();
+          all.onsuccess = () => resolve(all.result.filter((entry) => entry.src === 'suspended').map((entry) => entry.msg));
+        };
+        request.onerror = () => resolve(null);
+      })`);
+      // the page flushes its log buffer 1.5 s after the first entry
+      const entries = await waitFor('the page to log the message it handled',
+        async () => {
+          const found = await suspendedEntries();
+          return found?.some((msg) => msg.includes('updateCommand')) ? found : undefined;
+        });
+      expect(entries.filter((msg) => msg.includes('reportTabState'))).toEqual([]);
+    }
+    finally {
+      await setCaptureLogs(false);
+    }
+  });
+});
+
 describe('the popup', () => {
   // The status line has a link only for some states; the click handler for that state
   // belongs on that link and on nothing else on the page.
