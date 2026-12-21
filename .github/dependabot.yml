@@ -1,0 +1,31 @@
+# Version updates, grouped and monthly to keep the PR count low. Security updates for
+# known advisories are a repository setting and come on their own schedule.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    ignore:
+      # Listed only to track the vendored src/js/idb.js, which is updated by hand
+      # together with package.json (AGENTS.md). Security alerts still cover it.
+      - dependency-name: idb
+    groups:
+      dev-minor-and-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
