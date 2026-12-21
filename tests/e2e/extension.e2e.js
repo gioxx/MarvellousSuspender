@@ -371,6 +371,33 @@ describe('the preview of a placeholder', () => {
     expect(await cdp.evaluate(shown.sessionId, HAS_NO_PREVIEW)).toBe(true);
   });
 
+  // The check on tabs reinitialises a placeholder it finds unresponsive, hidden or not.
+  it('already built is kept when a hidden placeholder is initialised again', async () => {
+    const target = server.url('other.html?preview=reinit');
+    await storePreview(target);
+    await setScreenCapture('1');
+    try {
+      const { tab, sessionId } = await openHiddenPlaceholder(target, 'Preview kept');
+      await cdp.activate(tab);
+      await waitFor('the preview to be built once the tab is shown', () => cdp.evaluate(sessionId, HAS_PREVIEW));
+      const front = await openPage();
+      await cdp.activate(front);
+      await waitFor('the placeholder to be hidden', () => cdp.evaluate(sessionId, 'document.visibilityState === "hidden"'));
+
+      const placeholderSession = await cdp.evaluate(sessionId, 'document.sessionId');
+      await cdp.evaluate(worker, `chrome.tabs.query({}).then(async (tabs) => {
+        const tab = tabs.find(({ url }) => url === ${JSON.stringify(placeholder(target, 'Preview kept'))});
+        await chrome.tabs.sendMessage(tab.id, { action: 'initTab', tab, quickInit: false, sessionId: ${JSON.stringify(placeholderSession)} });
+        return true;
+      })`);
+      await settle();
+      expect(await cdp.evaluate(sessionId, HAS_PREVIEW)).toBe(true);
+    }
+    finally {
+      await setScreenCapture('0');
+    }
+  });
+
   // The recovery page turns previews off by saving the setting alone, with no message to
   // the suspended tabs: a page shown later goes by the setting as it is then.
   it('turned off with no message to the placeholder is not built when it is shown', async () => {
