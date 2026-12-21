@@ -25,6 +25,38 @@ export const gsBackup = (() => {
   const MANUAL_BACKUP_COOLDOWN_MS  = 30 * 1000;
   const MANUAL_BACKUP_COOLDOWN_KEY = 'tmsManualBackupCooldownUntil';
 
+  // { digest, downloadId } of the last backup: destination plus SHA-256 of the session, so a
+  // scheduled backup can skip a session that has not changed since (#596). Cleared when the
+  // Drive connection changes, as a new account has none of the old one's backups.
+  const LAST_BACKUP_KEY = 'tmsLastBackup';
+
+  async function sessionDigest(destination, jsonString) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(jsonString));
+    const hex  = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${destination}:${hex}`;
+  }
+
+  async function lastBackupMatches(digest) {
+    const { [LAST_BACKUP_KEY]: last } = await chrome.storage.local.get([LAST_BACKUP_KEY]);
+    if (!last || last.digest !== digest) return false;
+    if (last.downloadId == null) return true; // Drive: the upload had finished
+    // A download id only says the download started. One still in progress counts (with
+    // "ask where to save" on it waits on its dialog, and another would open a second one);
+    // one interrupted or gone from the history does not.
+    try {
+      const [item] = await chrome.downloads.search({ id: last.downloadId });
+      if (item?.state === 'in_progress') return true;
+      // exists can be stale (see initTrackedLocalIds), but a false is worth one more backup
+      return item?.state === 'complete' && item.exists !== false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function forgetLastBackup() {
+    await chrome.storage.local.remove(LAST_BACKUP_KEY);
+  }
+
   async function getManualBackupCooldownRemainingMs() {
     const r     = await chrome.storage.session.get([MANUAL_BACKUP_COOLDOWN_KEY]);
     const until = r[MANUAL_BACKUP_COOLDOWN_KEY] || 0;
@@ -462,6 +494,8 @@ export const gsBackup = (() => {
   }
 
   async function getAuthToken(interactive = false) {
+    // Only "Connect" asks interactively, and it may sign in another account.
+    if (interactive) await forgetLastBackup();
     const method = await getAuthMethod();
 
     if (method === 'webauthflow') {
@@ -484,6 +518,7 @@ export const gsBackup = (() => {
   }
 
   async function revokeAuthToken() {
+    await forgetLastBackup();
     const method = await getAuthMethod();
 
     if (method === 'webauthflow') {
@@ -763,7 +798,7 @@ export const gsBackup = (() => {
     await syncBackupNudgeBadge();
   }
 
-  async function performBackup() {
+  async function performBackup({ scheduled = false } = {}) {
     if (chrome.extension.inIncognitoContext) {
       gsUtils.log('gsBackup', 'performBackup: skipped — running in a split-incognito context.');
       return;
@@ -783,14 +818,24 @@ export const gsBackup = (() => {
       jsonString      = JSON.stringify(exportObj, null, 2);
       destination     = await gsStorage.getOption(gsStorage.AUTO_BACKUP_DESTINATION);
 
+      // After days asleep, macOS dark wakes fire the alarm again and again on a session
+      // nobody touched (#596). A manual backup always runs.
+      const digest = await sessionDigest(destination, jsonString);
+      if (scheduled && await lastBackupMatches(digest)) {
+        gsUtils.log('gsBackup', 'performBackup: skipped, session unchanged since the last backup.');
+        return;
+      }
+
       if (destination === 'drive') {
         const result = await performDriveBackup(jsonString);
+        await chrome.storage.local.set({ [LAST_BACKUP_KEY]: { digest, downloadId: null } });
         await clearDriveAuthError();
         return result;
       }
-      const result = await performLocalBackup(jsonString);
+      const downloadId = await performLocalBackup(jsonString);
+      await chrome.storage.local.set({ [LAST_BACKUP_KEY]: { digest, downloadId } });
       await clearDownloadsPermissionMissing();
-      return result;
+      return downloadId;
     } catch (e) {
       gsUtils.error('gsBackup', 'performBackup failed:', e?.message || e, e?.stack || '');
       if (e?.message === 'TMS_DRIVE_AUTH_MISSING') {
@@ -989,6 +1034,8 @@ export const gsBackup = (() => {
       headers : { Authorization: `Bearer ${token}` },
     });
     if (!res.ok && res.status !== 204) throw new Error(`Drive delete failed: ${res.status}`);
+    // Only the backup page deletes one by one: it may have been the last backup.
+    await forgetLastBackup();
   }
 
   async function downloadDriveBackupAsFile(fileId, filename) {

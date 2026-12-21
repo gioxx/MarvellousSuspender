@@ -720,7 +720,7 @@ import  { tgs }                   from './tgs.js';
     gsUtils.log('background', 'alarmListener', alarm);
 
     if (alarm.name === gsBackup.ALARM_NAME) {
-      await gsBackup.performBackup();
+      await gsBackup.performBackup({ scheduled: true });
       return;
     }
     if (alarm.name === gsBackup.RETRY_ALARM_NAME) {
