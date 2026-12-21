@@ -11,6 +11,7 @@ Entries under "Unreleased" live on a feature branch until merged into `master`.
 
 ### Fixed
 
+- **Suspending a tab right after it loads or gains focus no longer leaves errors in the service worker** (`tgs.js`, #615): the suspension cancels the tab's queued check, which the load and focus handlers were still awaiting, so each handler ended in an unhandled "Queued tab job cancelled externally" rejection. The handlers now treat the cancelled check as an unknown status and carry on.
 - **Tab Health discards the tabs it suspends when "Discard in place of suspend" is on** (`health.js`, #613): the page never started its own discard manager, so a suspension it queued that had to discard the tab waited forever and the tab stayed loaded.
 - **Suspended pages no longer log the messages they ignore** (`suspended.js`, refs #583): a message sent to the whole extension reaches every suspended page, and with captureLogs on each page buffered and wrote its own "Ignoring unhandled message" entry to IndexedDB. With hundreds of suspended tabs that was hundreds of writes per message.
 - **A scheduled backup of an unchanged session is skipped** (`gsBackup.js`, `background.js`, #596): after days asleep, macOS dark wakes fired the backup alarm again and again, saving the same session each time. The scheduled backup now compares the session with the last one that succeeded (destination and SHA-256 of the JSON) and does nothing when they match. A backup asked for by hand always runs, and a failed one does not count.
