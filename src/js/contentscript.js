@@ -7,9 +7,20 @@
   let isIgnoreForms = false;
   let tempWhitelist = false;
 
+  // A keydown that leaves the field as it was (#346): any key in a read-only field, or a
+  // shortcut that only copies, selects all or switches tab (Ctrl/Cmd+C, A, digits). Every other
+  // shortcut may edit the text (paste, undo, macOS Ctrl+K, editor bindings), and AltGr is
+  // reported as Ctrl+Alt.
+  function leavesFieldUnchanged(event) {
+    const { keyCode, target } = event;
+    if (target.readOnly === true) return true;
+    if (!event.metaKey && (!event.ctrlKey || event.altKey)) return false;
+    return !event.altKey && !event.shiftKey && (keyCode === 67 || keyCode === 65 || keyCode <= 57);
+  }
+
   function formInputListener(event) {
     if (!isReceivingFormInput && !tempWhitelist) {
-      if (event.keyCode >= 48 && event.keyCode <= 90 && event.target.tagName) {
+      if (event.keyCode >= 48 && event.keyCode <= 90 && event.target.tagName && !leavesFieldUnchanged(event)) {
         if (
           event.target.tagName.toUpperCase() === 'INPUT' ||
           event.target.tagName.toUpperCase() === 'TEXTAREA' ||
