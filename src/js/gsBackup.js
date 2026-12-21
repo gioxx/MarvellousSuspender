@@ -25,14 +25,34 @@ export const gsBackup = (() => {
   const MANUAL_BACKUP_COOLDOWN_MS  = 30 * 1000;
   const MANUAL_BACKUP_COOLDOWN_KEY = 'tmsManualBackupCooldownUntil';
 
-  // Destination and SHA-256 of the last backup that succeeded, so a scheduled one can skip
-  // a session that has not changed since (#596).
-  const LAST_BACKUP_DIGEST_KEY = 'tmsLastBackupDigest';
+  // { digest, downloadId } of the last backup: destination plus SHA-256 of the session, so a
+  // scheduled backup can skip a session that has not changed since (#596). Cleared when the
+  // Drive connection changes, as a new account has none of the old one's backups.
+  const LAST_BACKUP_KEY = 'tmsLastBackup';
 
   async function sessionDigest(destination, jsonString) {
     const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(jsonString));
     const hex  = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
     return `${destination}:${hex}`;
+  }
+
+  async function lastBackupMatches(digest) {
+    const { [LAST_BACKUP_KEY]: last } = await chrome.storage.local.get([LAST_BACKUP_KEY]);
+    if (!last || last.digest !== digest) return false;
+    if (last.downloadId == null) return true; // Drive: the upload had finished
+    // A download id only says the download started. One still in progress counts (with
+    // "ask where to save" on it waits on its dialog, and another would open a second one);
+    // one interrupted or gone from the history does not.
+    try {
+      const [item] = await chrome.downloads.search({ id: last.downloadId });
+      return item?.state === 'complete' || item?.state === 'in_progress';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function forgetLastBackup() {
+    await chrome.storage.local.remove(LAST_BACKUP_KEY);
   }
 
   async function getManualBackupCooldownRemainingMs() {
@@ -472,6 +492,8 @@ export const gsBackup = (() => {
   }
 
   async function getAuthToken(interactive = false) {
+    // Only "Connect" asks interactively, and it may sign in another account.
+    if (interactive) await forgetLastBackup();
     const method = await getAuthMethod();
 
     if (method === 'webauthflow') {
@@ -494,6 +516,7 @@ export const gsBackup = (() => {
   }
 
   async function revokeAuthToken() {
+    await forgetLastBackup();
     const method = await getAuthMethod();
 
     if (method === 'webauthflow') {
@@ -796,25 +819,21 @@ export const gsBackup = (() => {
       // After days asleep, macOS dark wakes fire the alarm again and again on a session
       // nobody touched (#596). A manual backup always runs.
       const digest = await sessionDigest(destination, jsonString);
-      if (scheduled) {
-        const { [LAST_BACKUP_DIGEST_KEY]: lastDigest } = await chrome.storage.local.get([LAST_BACKUP_DIGEST_KEY]);
-        if (lastDigest === digest) {
-          gsUtils.log('gsBackup', 'performBackup: skipped, session unchanged since the last backup.');
-          return;
-        }
+      if (scheduled && await lastBackupMatches(digest)) {
+        gsUtils.log('gsBackup', 'performBackup: skipped, session unchanged since the last backup.');
+        return;
       }
 
-      let result;
       if (destination === 'drive') {
-        result = await performDriveBackup(jsonString);
+        const result = await performDriveBackup(jsonString);
+        await chrome.storage.local.set({ [LAST_BACKUP_KEY]: { digest, downloadId: null } });
         await clearDriveAuthError();
+        return result;
       }
-      else {
-        result = await performLocalBackup(jsonString);
-        await clearDownloadsPermissionMissing();
-      }
-      await chrome.storage.local.set({ [LAST_BACKUP_DIGEST_KEY]: digest });
-      return result;
+      const downloadId = await performLocalBackup(jsonString);
+      await chrome.storage.local.set({ [LAST_BACKUP_KEY]: { digest, downloadId } });
+      await clearDownloadsPermissionMissing();
+      return downloadId;
     } catch (e) {
       gsUtils.error('gsBackup', 'performBackup failed:', e?.message || e, e?.stack || '');
       if (e?.message === 'TMS_DRIVE_AUTH_MISSING') {
