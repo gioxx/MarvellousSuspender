@@ -7,6 +7,7 @@ import  { gsUtils }               from './gsUtils.js';
 import  { tgs }                   from './tgs.js';
 import  { gsTabSuspendManager }   from './gsTabSuspendManager.js';
 import  { gsTabCheckManager }     from './gsTabCheckManager.js';
+import  { gsTabDiscardManager }   from './gsTabDiscardManager.js';
 import  { gsSession }             from './gsSession.js';
 
 (() => {
@@ -463,6 +464,9 @@ import  { gsSession }             from './gsSession.js';
 
     await gsTabSuspendManager.initAsPromised();
     await gsTabCheckManager.initAsPromised();
+    // A suspension queued from this page runs here, and with "discard in place of suspend"
+    // on it hands the tab to this page's discard queue (#613).
+    await gsTabDiscardManager.initAsPromised();
 
     // hide incompatible sidebar items if in incognito mode
     if (chrome.extension.inIncognitoContext) {
