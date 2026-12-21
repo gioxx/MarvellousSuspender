@@ -154,9 +154,15 @@ import  { historyUtils }          from './historyUtils.js';
   document.addEventListener('click', onRowOpened);
   document.addEventListener('auxclick', onRowOpened);
 
+  // By the icon, which a click turns at once, so a session whose rows are still loading
+  // counts as expanded and one just collapsed does not.
+  function isExpanded(sessionEl) {
+    return sessionEl.querySelector('.sessionIcon')?.getAttribute('data-icon') === 'square-minus';
+  }
+
   function expandedSessionIds() {
     return new Set([...document.querySelectorAll('.sessionContainer')]
-      .filter((sessionEl) => sessionEl.querySelector('.sessionContents')?.childElementCount > 0)
+      .filter(isExpanded)
       .map((sessionEl) => sessionEl.dataset.sessionId));
   }
 
@@ -327,18 +333,25 @@ import  { historyUtils }          from './historyUtils.js';
       historyEls.push(sessionEl);
     };
 
-    // A session that is gone is not in the new lists, so it is not expanded again; one that
-    // fails to expand is still listed.
-    const expanded = expandedSessionIds();
-    await Promise.allSettled([...currentEls, ...sessionsEls, ...historyEls]
-      .filter((sessionEl) => expanded.has(sessionEl.dataset.sessionId))
-      .map((sessionEl) => toggleSession(sessionEl, sessionEl.dataset.sessionId)));
+    // Expand again what the page shows expanded. A session that is gone is not in the new
+    // lists; one that fails to expand is still listed. The user can expand or collapse a
+    // session on the page still shown while this waits, so it looks again until the two
+    // agree, a few rounds at most.
+    const newEls = [...currentEls, ...sessionsEls, ...historyEls];
+    for (let round = 0; round < 3; round++) {
+      const expanded = expandedSessionIds();
+      const toToggle = newEls.filter((sessionEl) => expanded.has(sessionEl.dataset.sessionId) !== isExpanded(sessionEl));
+      if (!toToggle.length) break;
+      await Promise.allSettled(toToggle.map((sessionEl) => toggleSession(sessionEl, sessionEl.dataset.sessionId)));
+    }
 
     const view = captureScrollAnchor();
     currentDiv.replaceChildren(...currentEls);
     sessionsDiv.replaceChildren(...sessionsEls);
     historyDiv.replaceChildren(...historyEls);
     restoreScrollAnchor(view);
+    // a row opened while this ran was marked on the page it replaced
+    markOpenedRow(document);
 
     importSessionActionEl.addEventListener( 'change', historyUtils.importSession, false );
     importSessionEl.onclick = function() {

@@ -855,6 +855,43 @@ describe('the Session Manager view, when the page gets focus back', () => {
     expect(Math.abs(settled.top - 100)).toBeLessThanOrEqual(3);
   });
 
+  it('follows a session collapsed while the redraw is under way', async () => {
+    const id = '_e2eView580toggle';
+    await seedSession(id);
+    const tab = await openExpanded(id);
+
+    // hold the redraw where it expands the session again, after it read what was expanded
+    await cdp.evaluate(tab.sessionId, `import('./js/gsIndexedDb.js').then(({ gsIndexedDb }) => {
+      const original = gsIndexedDb.fetchSessionBySessionId;
+      const probe = globalThis.e2eExpand = { calls: 0, restore: () => { gsIndexedDb.fetchSessionBySessionId = original; } };
+      gsIndexedDb.fetchSessionBySessionId = async function(...args) {
+        if (args[0] !== ${JSON.stringify(id)}) return original.apply(this, args);
+        probe.calls++;
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return original.apply(this, args);
+      };
+      return true;
+    })`);
+    try {
+      await cdp.evaluate(tab.sessionId, 'window.dispatchEvent(new Event("focus")), true');
+      await waitFor('the redraw to expand the session again', () => cdp.evaluate(tab.sessionId, 'e2eExpand.calls > 0'));
+
+      // the user collapses it on the page still shown
+      await cdp.evaluate(tab.sessionId, `${header(id)}.querySelector('.sessionLink').click(), true`);
+
+      await waitFor('the redrawn header', () => cdp.evaluate(tab.sessionId, `!!${header(id)} && !${header(id)}.e2eBeforeFocus`));
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const seen = await cdp.evaluate(tab.sessionId, `({
+        rows: ${header(id)}.querySelectorAll('.tabContainer').length,
+        icon: ${header(id)}.querySelector('.sessionIcon').getAttribute('data-icon'),
+      })`);
+      expect(seen).toEqual({ rows: 0, icon: 'square-plus' });
+    }
+    finally {
+      await cdp.evaluate(tab.sessionId, 'e2eExpand.restore(), true').catch(() => {});
+    }
+  });
+
   it('drops an expanded session deleted before the focus, without an error', async () => {
     const id = '_e2eView580gone';
     await seedSession(id);
