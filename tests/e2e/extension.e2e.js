@@ -370,6 +370,25 @@ describe('the preview of a placeholder', () => {
     await settle();
     expect(await cdp.evaluate(shown.sessionId, HAS_NO_PREVIEW)).toBe(true);
   });
+
+  // The recovery page turns previews off by saving the setting alone, with no message to
+  // the suspended tabs: a page shown later goes by the setting as it is then.
+  it('turned off with no message to the placeholder is not built when it is shown', async () => {
+    const target = server.url('other.html?preview=saved-off');
+    await storePreview(target);
+    await setScreenCapture('1');
+    let shown;
+    try {
+      shown = await openHiddenPlaceholder(target, 'Preview saved off');
+    }
+    finally {
+      await setScreenCapture('0');
+    }
+    await cdp.activate(shown.tab);
+    await waitFor('the placeholder to be shown', () => cdp.evaluate(shown.sessionId, 'document.visibilityState === "visible"'));
+    await settle();
+    expect(await cdp.evaluate(shown.sessionId, HAS_NO_PREVIEW)).toBe(true);
+  });
 });
 
 describe('the popup', () => {
