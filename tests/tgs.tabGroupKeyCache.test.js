@@ -175,3 +175,60 @@ describe('reconciling a group that was just exempted (#501)', () => {
     expect(await storedList()).toBe('blue:Research');
   });
 });
+
+async function setStoredList(list) {
+  const { gsSettings } = await chrome.storage.local.get(['gsSettings']);
+  await chrome.storage.local.set({ gsSettings: { ...gsSettings, [gsStorage.NEVER_SUSPEND_GROUPS]: list } });
+}
+
+describe('renaming a group whose key has left the list (#568)', () => {
+  it('does not add the new key once the old one is no longer listed', async () => {
+    await loadWorker();
+    // the cache learns the group's current key, as it does for any open group
+    // (the first read starts the seed without waiting for it)
+    const read = tgs.getLastTabGroupKey(7);
+    await vi.advanceTimersByTimeAsync(3000);
+    await read;
+    expect(await tgs.getLastTabGroupKey(7)).toBe('blue:Research');
+
+    // another device turns the exemption off before the rename reaches this one
+    await setStoredList('red:Inbox');
+
+    groups[0].title = 'Research 2';
+    const renaming = tgs.handleTabGroupUpdated({ id: 7 });
+    await vi.advanceTimersByTimeAsync(3000);
+    await renaming;
+    // the rename itself was followed, so the list below is the guard's doing
+    expect(await tgs.getLastTabGroupKey(7)).toBe('blue:Research 2');
+    expect(await storedList()).toBe('red:Inbox');
+  });
+});
+
+// A list kept in an order cleanupTabGroupList() would not produce, as one written by hand or
+// by an older version is: rebuilding it would count as a change, so only the short-cut keeps
+// a request that changes nothing from writing and reconciling.
+describe('a request the list already satisfies (#568)', () => {
+  const unsortedList = 'red:Inbox\nblue:Research';
+
+  beforeEach(() => {
+    chrome.tabs.query = vi.fn((queryInfo, callback) => callback([]));
+  });
+
+  it('leaves the list alone when exempting a key that is already listed', async () => {
+    await loadWorker();
+    await setStoredList(unsortedList);
+
+    expect(await tgs.setTabGroupNeverSuspend('blue:Research', true)).toBe(false);
+    expect(await storedList()).toBe(unsortedList);
+    expect(chrome.tabs.query).not.toHaveBeenCalled();
+  });
+
+  it('leaves the list alone when releasing a key that is not listed', async () => {
+    await loadWorker();
+    await setStoredList(unsortedList);
+
+    expect(await tgs.setTabGroupNeverSuspend('green:Docs', false)).toBe(false);
+    expect(await storedList()).toBe(unsortedList);
+    expect(chrome.tabs.query).not.toHaveBeenCalled();
+  });
+});
