@@ -25,6 +25,16 @@ export const gsBackup = (() => {
   const MANUAL_BACKUP_COOLDOWN_MS  = 30 * 1000;
   const MANUAL_BACKUP_COOLDOWN_KEY = 'tmsManualBackupCooldownUntil';
 
+  // Destination and SHA-256 of the last backup that succeeded, so a scheduled one can skip
+  // a session that has not changed since (#596).
+  const LAST_BACKUP_DIGEST_KEY = 'tmsLastBackupDigest';
+
+  async function sessionDigest(destination, jsonString) {
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(jsonString));
+    const hex  = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${destination}:${hex}`;
+  }
+
   async function getManualBackupCooldownRemainingMs() {
     const r     = await chrome.storage.session.get([MANUAL_BACKUP_COOLDOWN_KEY]);
     const until = r[MANUAL_BACKUP_COOLDOWN_KEY] || 0;
@@ -763,7 +773,7 @@ export const gsBackup = (() => {
     await syncBackupNudgeBadge();
   }
 
-  async function performBackup() {
+  async function performBackup({ scheduled = false } = {}) {
     if (chrome.extension.inIncognitoContext) {
       gsUtils.log('gsBackup', 'performBackup: skipped — running in a split-incognito context.');
       return;
@@ -783,13 +793,27 @@ export const gsBackup = (() => {
       jsonString      = JSON.stringify(exportObj, null, 2);
       destination     = await gsStorage.getOption(gsStorage.AUTO_BACKUP_DESTINATION);
 
-      if (destination === 'drive') {
-        const result = await performDriveBackup(jsonString);
-        await clearDriveAuthError();
-        return result;
+      // After days asleep, macOS dark wakes fire the alarm again and again on a session
+      // nobody touched (#596). A manual backup always runs.
+      const digest = await sessionDigest(destination, jsonString);
+      if (scheduled) {
+        const { [LAST_BACKUP_DIGEST_KEY]: lastDigest } = await chrome.storage.local.get([LAST_BACKUP_DIGEST_KEY]);
+        if (lastDigest === digest) {
+          gsUtils.log('gsBackup', 'performBackup: skipped, session unchanged since the last backup.');
+          return;
+        }
       }
-      const result = await performLocalBackup(jsonString);
-      await clearDownloadsPermissionMissing();
+
+      let result;
+      if (destination === 'drive') {
+        result = await performDriveBackup(jsonString);
+        await clearDriveAuthError();
+      }
+      else {
+        result = await performLocalBackup(jsonString);
+        await clearDownloadsPermissionMissing();
+      }
+      await chrome.storage.local.set({ [LAST_BACKUP_DIGEST_KEY]: digest });
       return result;
     } catch (e) {
       gsUtils.error('gsBackup', 'performBackup failed:', e?.message || e, e?.stack || '');
