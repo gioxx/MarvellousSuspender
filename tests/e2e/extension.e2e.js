@@ -265,6 +265,159 @@ describe('a background tab that only had its quick setup', () => {
   });
 });
 
+describe('the preview of a placeholder', () => {
+  // A preview is a large image, and a browser restart, a session restore or turning
+  // previews on gives every placeholder its preview at once. A page nobody looks at keeps
+  // none: it builds its preview the first time it is shown (#583).
+  const setScreenCapture = (value) => cdp.evaluate(worker, `
+    chrome.storage.local.get('gsSettings').then(({ gsSettings }) =>
+      chrome.storage.local.set({ gsSettings: { ...gsSettings, screenCapture: ${JSON.stringify(value)} } })).then(() => true)
+  `);
+
+  // A noise image, so its data url is well past the size below which a preview is ignored.
+  async function storePreview(url) {
+    const page = await openExtensionPage('about.html', { background: true });
+    return cdp.evaluate(page.sessionId, `(async () => {
+      const { gsIndexedDb } = await import('/js/gsIndexedDb.js');
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 200;
+      const context = canvas.getContext('2d');
+      const pixels = context.createImageData(canvas.width, canvas.height);
+      for (let i = 0; i < pixels.data.length; i++) pixels.data[i] = (i % 4 === 3) ? 255 : Math.floor(Math.random() * 256);
+      context.putImageData(pixels, 0, 0);
+      await gsIndexedDb.addPreviewImage(${JSON.stringify(url)}, canvas.toDataURL('image/png'));
+      return true;
+    })()`);
+  }
+
+  const HAS_PREVIEW = '!!document.getElementById("gsPreviewContainer") && document.body.classList.contains("img-preview-mode")';
+  const HAS_NO_PREVIEW = '!document.getElementById("gsPreviewContainer") && !document.body.classList.contains("img-preview-mode")';
+
+  // Opens a placeholder behind the active tab and waits for its full setup.
+  async function openHiddenPlaceholder(target, title) {
+    const front = await openPage();
+    await cdp.activate(front);
+    const tab = await openTab(placeholder(target, title), { background: true });
+    const sessionId = await cdp.attach(tab.targetId);
+    await waitFor('the placeholder to be ready for a click', () => cdp.evaluate(sessionId, PLACEHOLDER_READY));
+    expect(await cdp.evaluate(sessionId, 'document.visibilityState')).toBe('hidden');
+    return { tab, sessionId };
+  }
+
+  // Long enough for the preview read from IndexedDB, which takes a few milliseconds.
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 1000));
+
+  it('is built when a hidden placeholder is first shown', async () => {
+    const target = server.url('other.html?preview=initial');
+    await storePreview(target);
+    await setScreenCapture('1');
+    try {
+      const { tab, sessionId } = await openHiddenPlaceholder(target, 'Preview');
+      await settle();
+      expect(await cdp.evaluate(sessionId, HAS_NO_PREVIEW)).toBe(true);
+
+      await cdp.activate(tab);
+      await waitFor('the preview to be built once the tab is shown', () => cdp.evaluate(sessionId, HAS_PREVIEW));
+    }
+    finally {
+      await setScreenCapture('0');
+    }
+  });
+
+  it('turned on while the placeholder is hidden waits until it is shown', async () => {
+    const target = server.url('other.html?preview=turned-on');
+    await storePreview(target);
+    const { tab, sessionId } = await openHiddenPlaceholder(target, 'Preview later');
+    try {
+      await setScreenCapture('1');
+      // What Options sends to every suspended tab when the setting changes.
+      await cdp.evaluate(worker, `chrome.tabs.query({}).then(async (tabs) => {
+        const tab = tabs.find(({ url }) => url === ${JSON.stringify(placeholder(target, 'Preview later'))});
+        await chrome.tabs.sendMessage(tab.id, { action: 'updatePreviewMode', tab, previewMode: '1' });
+        return true;
+      })`);
+      await settle();
+      expect(await cdp.evaluate(sessionId, HAS_NO_PREVIEW)).toBe(true);
+
+      await cdp.activate(tab);
+      await waitFor('the preview to be built once the tab is shown', () => cdp.evaluate(sessionId, HAS_PREVIEW));
+    }
+    finally {
+      await setScreenCapture('0');
+    }
+  });
+
+  it('turned off while the placeholder is hidden is not built when it is shown', async () => {
+    const target = server.url('other.html?preview=turned-off');
+    await storePreview(target);
+    await setScreenCapture('1');
+    let shown;
+    try {
+      shown = await openHiddenPlaceholder(target, 'Preview off');
+      await setScreenCapture('0');
+      await cdp.evaluate(worker, `chrome.tabs.query({}).then(async (tabs) => {
+        const tab = tabs.find(({ url }) => url === ${JSON.stringify(placeholder(target, 'Preview off'))});
+        await chrome.tabs.sendMessage(tab.id, { action: 'updatePreviewMode', tab, previewMode: '0' });
+        return true;
+      })`);
+    }
+    finally {
+      await setScreenCapture('0');
+    }
+    await cdp.activate(shown.tab);
+    await waitFor('the placeholder to be shown', () => cdp.evaluate(shown.sessionId, 'document.visibilityState === "visible"'));
+    await settle();
+    expect(await cdp.evaluate(shown.sessionId, HAS_NO_PREVIEW)).toBe(true);
+  });
+
+  // The check on tabs reinitialises a placeholder it finds unresponsive, hidden or not.
+  it('already built is kept when a hidden placeholder is initialised again', async () => {
+    const target = server.url('other.html?preview=reinit');
+    await storePreview(target);
+    await setScreenCapture('1');
+    try {
+      const { tab, sessionId } = await openHiddenPlaceholder(target, 'Preview kept');
+      await cdp.activate(tab);
+      await waitFor('the preview to be built once the tab is shown', () => cdp.evaluate(sessionId, HAS_PREVIEW));
+      const front = await openPage();
+      await cdp.activate(front);
+      await waitFor('the placeholder to be hidden', () => cdp.evaluate(sessionId, 'document.visibilityState === "hidden"'));
+
+      const placeholderSession = await cdp.evaluate(sessionId, 'document.sessionId');
+      await cdp.evaluate(worker, `chrome.tabs.query({}).then(async (tabs) => {
+        const tab = tabs.find(({ url }) => url === ${JSON.stringify(placeholder(target, 'Preview kept'))});
+        await chrome.tabs.sendMessage(tab.id, { action: 'initTab', tab, quickInit: false, sessionId: ${JSON.stringify(placeholderSession)} });
+        return true;
+      })`);
+      await settle();
+      expect(await cdp.evaluate(sessionId, HAS_PREVIEW)).toBe(true);
+    }
+    finally {
+      await setScreenCapture('0');
+    }
+  });
+
+  // The recovery page turns previews off by saving the setting alone, with no message to
+  // the suspended tabs: a page shown later goes by the setting as it is then.
+  it('turned off with no message to the placeholder is not built when it is shown', async () => {
+    const target = server.url('other.html?preview=saved-off');
+    await storePreview(target);
+    await setScreenCapture('1');
+    let shown;
+    try {
+      shown = await openHiddenPlaceholder(target, 'Preview saved off');
+    }
+    finally {
+      await setScreenCapture('0');
+    }
+    await cdp.activate(shown.tab);
+    await waitFor('the placeholder to be shown', () => cdp.evaluate(shown.sessionId, 'document.visibilityState === "visible"'));
+    await settle();
+    expect(await cdp.evaluate(shown.sessionId, HAS_NO_PREVIEW)).toBe(true);
+  });
+});
+
 describe('the popup', () => {
   // The status line has a link only for some states; the click handler for that state
   // belongs on that link and on nothing else on the page.

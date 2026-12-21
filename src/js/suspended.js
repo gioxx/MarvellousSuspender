@@ -243,13 +243,34 @@ import  { tgs }                   from './tgs.js';
   // browser discards it finishes its own setup then (#593).
   let _deferredInit = null;
   let _fullInitsRunning = 0;
+
+  // Set while a hidden page owes a preview: it is built when the page is first shown,
+  // with the setting as it is then. A preview is a large image, and a browser restart, a
+  // session restore or turning previews on would otherwise make every suspended tab read
+  // and keep its own at once (#583).
+  let _deferredPreview = null;
+
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' || !_deferredInit) return;
-    const { tab, sessionId } = _deferredInit;
-    _deferredInit = null;
-    initTab(tab, sessionId, false).catch((error) => {
-      gsUtils.warning('suspended', 'deferred initTab', error);
-    });
+    if (document.visibilityState !== 'visible') return;
+    if (_deferredInit) {
+      const { tab, sessionId } = _deferredInit;
+      _deferredInit = null;
+      // The full init below builds the preview itself, the page being on screen.
+      _deferredPreview = null;
+      initTab(tab, sessionId, false).catch((error) => {
+        gsUtils.warning('suspended', 'deferred initTab', error);
+      });
+      return;
+    }
+    if (_deferredPreview) {
+      const { tab } = _deferredPreview;
+      _deferredPreview = null;
+      currentPreviewMode()
+        .then((previewMode) => isPreviewOn(previewMode) && showPreview(tab, previewMode))
+        .catch((error) => {
+          gsUtils.warning('suspended', 'deferred preview', error);
+        });
+    }
   });
 
   // gsStorage persists all options as one blob under the 'gsSettings' key (see
@@ -376,13 +397,19 @@ import  { tgs }                   from './tgs.js';
       await setUnsuspendTabHandlers(tab);
       _handlersAttached = true;
 
-      // Set imagePreview
+      // Set imagePreview: a hidden page builds it when it is first shown
       const previewMode = options[gsStorage.SCREEN_CAPTURE];
-      const previewUriPromise = getPreviewUri(suspendedUrl, previewMode);
+      const deferPreview = mayDeferPreview(previewMode);
+      const previewUriPromise = deferPreview ? Promise.resolve(null) : getPreviewUri(suspendedUrl, previewMode);
       const suspendReasonIntPromise = tgs.getTabStatePropForTabId(tab.id, tgs.STATE_SUSPEND_REASON);
 
       const previewUri = await previewUriPromise;
       await toggleImagePreviewVisibility( tab, previewMode, previewUri, );
+      // Registered only now: a preview built while the line above was still running
+      // would have been switched off by it.
+      if (deferPreview) {
+        await updatePreviewMode(tab, previewMode);
+      }
 
       // Set theme
       const theme = options[gsStorage.THEME];
@@ -441,11 +468,42 @@ import  { tgs }                   from './tgs.js';
     }, 50);
   }
 
-  async function updatePreviewMode(tab, previewMode) {
+  function isPreviewOn(previewMode) {
+    return !!previewMode && previewMode !== '0';
+  }
+
+  // Only a hidden page that has no preview yet waits: one already built is in memory, and
+  // its mode is switched at once like a page on screen.
+  function mayDeferPreview(previewMode) {
+    return isPreviewOn(previewMode) && document.visibilityState !== 'visible'
+      && !document.getElementById('gsPreviewContainer');
+  }
+
+  // Read from storage, not from this page's settings cache: the change event that clears
+  // the cache can arrive after the message that announced the change.
+  async function currentPreviewMode() {
+    const settings = await gsStorage.fetchSettings();
+    return settings[gsStorage.SCREEN_CAPTURE] ?? gsStorage.getSettingsDefaults()[gsStorage.SCREEN_CAPTURE];
+  }
+
+  async function showPreview(tab, previewMode) {
     const previewUri = await getPreviewUri(tab.url, previewMode);
+    // Reading the preview takes a while: a change of the setting meanwhile wins.
+    if (isPreviewOn(previewMode) && await currentPreviewMode() !== previewMode) return;
     await toggleImagePreviewVisibility(tab, previewMode, previewUri);
     const scrollPosition = gsUtils.getSuspendedScrollPosition(tab.url);
     setScrollPosition(scrollPosition, previewMode);
+  }
+
+  // A preview asked for while the page is hidden waits until it is shown; turning
+  // previews off applies at once and drops one that was waiting.
+  async function updatePreviewMode(tab, previewMode) {
+    if (mayDeferPreview(previewMode)) {
+      _deferredPreview = { tab };
+      return;
+    }
+    _deferredPreview = null;
+    await showPreview(tab, previewMode);
   }
 
   const HANDLED_MESSAGE_ACTIONS = new Set([
