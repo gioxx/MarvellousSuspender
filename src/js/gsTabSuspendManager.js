@@ -104,13 +104,13 @@ export const gsTabSuspendManager = (function() {
     });
   }
 
-  function queueTabForSuspension(tab, forceLevel) {
-    queueTabForSuspensionAsPromise(tab, forceLevel).catch(e => {
+  function queueTabForSuspension(tab, forceLevel, options) {
+    queueTabForSuspensionAsPromise(tab, forceLevel, options).catch(e => {
       gsUtils.log(tab.id, QUEUE_ID, e);
     });
   }
 
-  async function queueTabForSuspensionAsPromise(tab, forceLevel) {
+  async function queueTabForSuspensionAsPromise(tab, forceLevel, options = {}) {
     if (typeof tab === 'undefined') return Promise.resolve();
 
     await queueInitialized();
@@ -125,7 +125,8 @@ export const gsTabSuspendManager = (function() {
     }
 
     gsUtils.log(tab.id, QUEUE_ID, 'queueTabForSuspensionAsPromise');
-    return _suspensionQueue.queueTabAsPromise(tab, { forceLevel });
+    const queueProps = options.waitForLoad ? { forceLevel, waitForLoad: true } : { forceLevel };
+    return _suspensionQueue.queueTabAsPromise(tab, queueProps);
   }
 
   function unqueueTabForSuspension(tab) {
@@ -260,11 +261,12 @@ export const gsTabSuspendManager = (function() {
       if (!isStillCurrent()) {
         return;
       }
-      let title = savedTabInfo && savedTabInfo.title;
+      let title = savedTabInfo?.title;
       // An explicit suspension request must not wait for a page that may never finish
-      // loading, whatever the capture mode. Use the live tab snapshot when no earlier
-      // suspension saved a title, and persist it for history.
-      const explicitRequest = executionProps.forceLevel === 1;
+      // loading, whatever the capture mode. Callers that just opened or reloaded the tab
+      // themselves opt out via waitForLoad so Chrome still fetches the favicon and preview.
+      // Use the live tab snapshot when no earlier suspension saved a title, and persist it for history.
+      const explicitRequest = executionProps.forceLevel === 1 && !executionProps.waitForLoad;
       if (explicitRequest && !title && !discardInPlaceOfSuspend) {
         title = tab.title || tab.url;
         await saveSuspendData({ ...tab, title });

@@ -285,6 +285,50 @@ describe('suspension flow for a tab that is loading', () => {
     expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
   });
 
+  it('discards a level-2 loading tab without saved info at once with discard in place of suspend and capture on', async () => {
+    await setOptions(gsStorage, { SCREEN_CAPTURE: '1', DISCARD_IN_PLACE_OF_SUSPEND: true });
+    const tab = makeTab({ status: 'loading', title: 'example.com/page' });
+    tabsGetGives(tab);
+    const outcome = await suspend(tab, 2);
+    expect(gsTabDiscardManager.queueTabForDiscard).toHaveBeenCalledTimes(1);
+    expect(gsTabDiscardManager.queueTabForDiscard).toHaveBeenCalledWith(tab);
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('waits for load when an explicit level-1 request opts out with waitForLoad', async () => {
+    await setOptions(gsStorage, { SCREEN_CAPTURE: '1' });
+    const tab = makeTab({ status: 'loading', title: 'New tab loading' });
+    const promise = manager.queueTabForSuspensionAsPromise(tab, 1, { waitForLoad: true });
+    await vi.advanceTimersByTimeAsync(QUEUE_CHECK_INTERVAL);
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
+    expect(manager.getQueuedTabDetails(tab)).toMatchObject({
+      status: 'sleeping',
+      requeues: 1,
+      executionProps: { forceLevel: 1, waitForLoad: true, refetchTab: true },
+    });
+    manager.unqueueTabForSuspension(tab);
+    await expect(promise).rejects.toBeDefined();
+  });
+
+  it('waits for load with waitForLoad when screen capture is off and no tab info was saved', async () => {
+    const tab = makeTab({ status: 'loading', title: 'New tab loading' });
+    const promise = manager.queueTabForSuspensionAsPromise(tab, 1, { waitForLoad: true });
+    await vi.advanceTimersByTimeAsync(QUEUE_CHECK_INTERVAL);
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
+    expect(manager.getQueuedTabDetails(tab)).toMatchObject({
+      status: 'sleeping',
+      requeues: 1,
+      executionProps: { forceLevel: 1, waitForLoad: true, refetchTab: true },
+    });
+    manager.unqueueTabForSuspension(tab);
+    await expect(promise).rejects.toBeDefined();
+  });
+
   it('leaves a loading tab alone if it navigated while its saved info was read', async () => {
     const held = deferred();
     gsIndexedDb.fetchTabInfo.mockReturnValueOnce(held.promise);

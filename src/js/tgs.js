@@ -261,7 +261,7 @@ export const tgs = (function() {
         active: false,
       };
       chrome.tabs.create(newTabProperties, (tab) => {
-        gsTabSuspendManager.queueTabForSuspension(tab, 1);
+        gsTabSuspendManager.queueTabForSuspension(tab, 1, { waitForLoad: true });
       });
     });
   }
