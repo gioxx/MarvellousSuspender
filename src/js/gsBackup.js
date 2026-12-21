@@ -45,7 +45,9 @@ export const gsBackup = (() => {
     // one interrupted or gone from the history does not.
     try {
       const [item] = await chrome.downloads.search({ id: last.downloadId });
-      return item?.state === 'complete' || item?.state === 'in_progress';
+      if (item?.state === 'in_progress') return true;
+      // exists can be stale (see initTrackedLocalIds), but a false is worth one more backup
+      return item?.state === 'complete' && item.exists !== false;
     } catch (_) {
       return false;
     }
@@ -1032,6 +1034,8 @@ export const gsBackup = (() => {
       headers : { Authorization: `Bearer ${token}` },
     });
     if (!res.ok && res.status !== 204) throw new Error(`Drive delete failed: ${res.status}`);
+    // Only the backup page deletes one by one: it may have been the last backup.
+    await forgetLastBackup();
   }
 
   async function downloadDriveBackupAsFile(fileId, filename) {

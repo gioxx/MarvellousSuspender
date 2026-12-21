@@ -88,6 +88,14 @@ describe('scheduled backups of an unchanged session (#596)', () => {
     expect(chrome.downloads.download).toHaveBeenCalledTimes(1);
   });
 
+  it('tries again when the last backup file is known to be gone', async () => {
+    await scheduled();
+    chrome.downloads.search.mockImplementation(async ({ id }) =>
+      (id === undefined ? [] : [{ id, state: 'complete', exists: false }]));
+    await scheduled();
+    expect(chrome.downloads.download).toHaveBeenCalledTimes(2);
+  });
+
   it('tries again when the last download is no longer in the history', async () => {
     await scheduled();
     downloadState.clear();
@@ -103,6 +111,16 @@ describe('scheduled backups of an unchanged session (#596)', () => {
     });
     await scheduled();
     expect(chrome.downloads.download).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets the last backup when a Drive backup is deleted by hand', async () => {
+    await chrome.storage.local.set({ tmsLastBackup: { digest: 'drive:x', downloadId: null } });
+    chrome.identity = { getAuthToken: vi.fn((_options, cb) => cb('token')) };
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 204 })));
+    await gsBackup.deleteDriveBackup('file-id');
+    vi.unstubAllGlobals();
+    delete chrome.identity;
+    expect(await chrome.storage.local.get('tmsLastBackup')).toEqual({});
   });
 
   it('forgets the last backup when Drive is disconnected', async () => {
