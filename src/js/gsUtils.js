@@ -439,26 +439,34 @@ export const gsUtils = {
   /**
    * Brave grouped-tab bug: a grouped New Tab page is only broken when a saved session
    * (newest-first, excluding the current one) had a suspended tab at its window rank and
-   * index; otherwise it is a real New Tab page (#551).
+   * index, in a group with the same title and colour; otherwise it is a real New Tab page
+   * (#551, #565). Group ids change across a restart, hence title and colour.
    *
    * @param {chrome.tabs.Tab[]} newtabTabs
    * @param {number[]} currentWindowIds  sorted list of current window IDs
-   * @param {Array<{sessionId: string, windows?: Array<{id: number, tabs?: Array<{index: number, url?: string}>}>}>} sessions
+   * @param {Array<{sessionId: string, windows?: Array<{id: number, tabs?: Array<{index: number, groupId?: number, url?: string}>}>, tabGroups?: chrome.tabGroups.TabGroup[]}>} sessions
    * @param {string} currentSessionId
+   * @param {Record<number, chrome.tabGroups.TabGroup>} currentGroups  current groups by id
    * @returns {Map<number, string>} tab id -> suspended URL to restore, matched tabs only
    */
-  findSavedSuspendedUrls(newtabTabs, currentWindowIds, sessions, currentSessionId) {
+  findSavedSuspendedUrls(newtabTabs, currentWindowIds, sessions, currentSessionId, currentGroups) {
+    const sameGroup = (a, b) => Boolean(a && b) && a.title === b.title && a.color === b.color;
     const savedSessions = sessions
       .filter(s => s.sessionId !== currentSessionId && s.windows?.length)
-      .map(s => s.windows.filter(w => w.tabs?.length).sort((a, b) => a.id - b.id));
+      .map(s => ({
+        windowsSorted : s.windows.filter(w => w.tabs?.length).sort((a, b) => a.id - b.id),
+        groups        : new Map((s.tabGroups ?? []).map((g) => [g.id, g])),
+      }));
 
     const urls = new Map();
     for (const tab of newtabTabs) {
       const windowRank = currentWindowIds.indexOf(tab.windowId);
       if (windowRank === -1) continue;
-      for (const windowsSorted of savedSessions) {
+      const group = currentGroups?.[tab.groupId];
+      for (const { windowsSorted, groups } of savedSessions) {
         const savedTab = windowsSorted[windowRank]?.tabs?.find(
-          t => t.index === tab.index && gsUtils.isSuspendedUrl(t.url ?? ''),
+          t => t.index === tab.index && gsUtils.isSuspendedUrl(t.url ?? '')
+            && sameGroup(groups.get(t.groupId), group),
         );
         if (savedTab?.url) {
           urls.set(tab.id, savedTab.url);

@@ -360,13 +360,15 @@ import  { gsSession }             from './gsSession.js';
     }
 
     // A grouped New Tab page is only the Brave bug when a saved session had a suspended tab
-    // at its position; otherwise it is a real New Tab page with nothing to restore (#551).
+    // at its position, in the same group; otherwise it is a real New Tab page with nothing
+    // to restore (#551, #565).
     let newtabUrls = new Map();
     if (tabTypes.tabGroupsNewtab.length) {
       const currentWindowIds = [...new Set(tabs.map(t => t.windowId))].sort((a, b) => a - b);
       const sessions         = await gsIndexedDb.fetchCurrentSessions();
       const currentSessionId = await gsSession.getSessionId();
-      newtabUrls = gsUtils.findSavedSuspendedUrls(tabTypes.tabGroupsNewtab, currentWindowIds, sessions, currentSessionId);
+      const currentGroups    = await gsChrome.tabGroupsMap();
+      newtabUrls = gsUtils.findSavedSuspendedUrls(tabTypes.tabGroupsNewtab, currentWindowIds, sessions, currentSessionId, currentGroups);
       tabTypes.tabGroupsNewtab = tabTypes.tabGroupsNewtab.filter(t => newtabUrls.has(t.id));
     }
 
