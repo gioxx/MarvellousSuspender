@@ -312,7 +312,9 @@ import  { historyUtils }          from './historyUtils.js';
   }
 
   // Recent sessions to keep (#587). The field shows, and saves, the bounded value that
-  // trimDbItems() will use, so an out-of-range or empty entry is corrected in place.
+  // trimDbItems() will use, so an out-of-range entry is corrected in place. An entry that
+  // is not a whole number (empty, 7.5) puts the stored value back instead of saving the
+  // default, which could delete recent sessions at the next start.
   async function initRecentSessionsMax() {
     const element = document.getElementById('recentSessionsMax');
     if (!element) return;
@@ -320,6 +322,10 @@ import  { historyUtils }          from './historyUtils.js';
 
     let savedTimer;
     element.addEventListener('change', async () => {
+      if (!/^-?\d+$/.test(element.value.trim())) {
+        element.value = String(await gsStorage.getRecentSessionsMax());
+        return;
+      }
       const newValue = gsStorage.normalizeRecentSessionsMax(element.value);
       element.value = String(newValue);
       if (newValue !== await gsStorage.getRecentSessionsMax()) {
