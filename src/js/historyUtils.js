@@ -143,7 +143,7 @@ export const historyUtils = (() => {
         gsUtils.log( 'historyUtils', 'handleImport', 'JSON parse failed, so fallback to old file format' );
       }
 
-      let windows   = [];
+      let windows;
       let tabGroups = [];
       if (importObj.windows && importObj.windows.length) {
         windows     = await importObject(importObj, sessionId);

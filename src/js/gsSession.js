@@ -581,12 +581,10 @@ export const gsSession = (function() {
 
     await gsIndexedDb.performMigration(lastVersion);
     const shouldRecoverTabs = await checkForCrashRecovery(currentSessionTabs);
-    let gsUpdated = false;
     if (shouldRecoverTabs) {
       await gsUtils.createTabAndWaitForFinishLoading(updatedUrl, 10000);
 
       await recoverLostTabs();
-      gsUpdated = true;
 
       //update updated views
       const contexts = await gsChrome.contextsGetByViewName('updated');
@@ -603,12 +601,9 @@ export const gsSession = (function() {
       }
     }
     else {
-      gsUpdated = true;
       await gsChrome.tabsCreate({ url: updatedUrl });
     }
-    if (gsUpdated) {
-      await gsStorage.saveStorage('session', 'gsUpdated', gsUpdated);
-    }
+    await gsStorage.saveStorage('session', 'gsUpdated', true);
   }
 
   // This function is used only for testing

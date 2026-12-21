@@ -590,7 +590,7 @@ export const gsBackup = (() => {
 
   async function performDriveBackup(jsonString) {
     let token;
-    try { token = await getAuthToken(false); } catch (_) { throw new Error('TMS_DRIVE_AUTH_MISSING'); }
+    try { token = await getAuthToken(false); } catch (error) { throw new Error('TMS_DRIVE_AUTH_MISSING', { cause: error }); }
 
     const { sessionFile, deviceId } = await buildFilename();
     const metadata = JSON.stringify({ name: sessionFile, parents: ['appDataFolder'] });
@@ -965,7 +965,7 @@ export const gsBackup = (() => {
 
   async function listDriveBackups() {
     let token;
-    try { token = await getAuthToken(false); } catch (_) { throw new Error('TMS_DRIVE_AUTH_MISSING'); }
+    try { token = await getAuthToken(false); } catch (error) { throw new Error('TMS_DRIVE_AUTH_MISSING', { cause: error }); }
     const q   = `'appDataFolder' in parents and name contains 'tms-session-'`;
     const res = await fetch(
       `${DRIVE_API}/files?q=${encodeURIComponent(q)}&orderBy=createdTime desc&fields=files(id,name,createdTime,size)&spaces=appDataFolder`,
@@ -983,7 +983,7 @@ export const gsBackup = (() => {
 
   async function deleteDriveBackup(fileId) {
     let token;
-    try { token = await getAuthToken(false); } catch (_) { throw new Error('TMS_DRIVE_AUTH_MISSING'); }
+    try { token = await getAuthToken(false); } catch (error) { throw new Error('TMS_DRIVE_AUTH_MISSING', { cause: error }); }
     const res = await fetch(`${DRIVE_API}/files/${fileId}`, {
       method  : 'DELETE',
       headers : { Authorization: `Bearer ${token}` },
@@ -993,7 +993,7 @@ export const gsBackup = (() => {
 
   async function downloadDriveBackupAsFile(fileId, filename) {
     let token;
-    try { token = await getAuthToken(false); } catch (_) { throw new Error('TMS_DRIVE_AUTH_MISSING'); }
+    try { token = await getAuthToken(false); } catch (error) { throw new Error('TMS_DRIVE_AUTH_MISSING', { cause: error }); }
     const res = await fetch(`${DRIVE_API}/files/${fileId}?alt=media`, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -1014,7 +1014,7 @@ export const gsBackup = (() => {
 
   async function downloadDriveBackupContent(fileId) {
     let token;
-    try { token = await getAuthToken(false); } catch (_) { throw new Error('TMS_DRIVE_AUTH_MISSING'); }
+    try { token = await getAuthToken(false); } catch (error) { throw new Error('TMS_DRIVE_AUTH_MISSING', { cause: error }); }
     const res = await fetch(`${DRIVE_API}/files/${fileId}?alt=media`, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -1064,13 +1064,13 @@ export const gsBackup = (() => {
 
   async function getDriveSettingsInfo() {
     let token;
-    try { token = await getAuthToken(false); } catch (_) { throw new Error('TMS_DRIVE_AUTH_MISSING'); }
+    try { token = await getAuthToken(false); } catch (error) { throw new Error('TMS_DRIVE_AUTH_MISSING', { cause: error }); }
     return await _findDriveSettingsFile(token);
   }
 
   async function downloadDriveSettingsContent() {
     let token;
-    try { token = await getAuthToken(false); } catch (_) { throw new Error('TMS_DRIVE_AUTH_MISSING'); }
+    try { token = await getAuthToken(false); } catch (error) { throw new Error('TMS_DRIVE_AUTH_MISSING', { cause: error }); }
     const file = await _findDriveSettingsFile(token);
     if (!file) throw new Error('TMS_SETTINGS_NOT_FOUND');
     const download = await fetch(`${DRIVE_API}/files/${file.id}?alt=media`, {
@@ -1088,7 +1088,7 @@ export const gsBackup = (() => {
 
   async function importBackupJson(jsonText, sourceName) {
     let importObj;
-    try { importObj = JSON.parse(jsonText); } catch (_) { throw new Error('TMS_IMPORT_INVALID_JSON'); }
+    try { importObj = JSON.parse(jsonText); } catch (error) { throw new Error('TMS_IMPORT_INVALID_JSON', { cause: error }); }
     if (!importObj || !Array.isArray(importObj.windows) || importObj.windows.length === 0) {
       throw new Error('TMS_IMPORT_EMPTY');
     }
