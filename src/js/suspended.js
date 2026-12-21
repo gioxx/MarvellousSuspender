@@ -520,11 +520,9 @@ import  { tgs }                   from './tgs.js';
   // whichever listener the message was actually meant for.
   function messageRequestListener(request, sender, sendResponse) {
     if (!HANDLED_MESSAGE_ACTIONS.has(request.action)) {
-      // Actions in INTERNAL_MESSAGE_ACTIONS are meant only for the service worker; see
-      // the matching guard in options.js/updated.js.
-      if (!gsUtils.INTERNAL_MESSAGE_ACTIONS.has(request.action)) {
-        gsUtils.log('suspended', 'messageRequestListener', `Ignoring unhandled message: ${request.action}`);
-      }
+      // Not logged: a bare runtime.sendMessage (content scripts, the offscreen document, the
+      // capture script) reaches every suspended page, and with captureLogs on each of
+      // hundreds of pages would buffer and flush its own entry to IndexedDB (#583).
       return false;
     }
     // handleMessageRequest() is async, called here without an await (this listener has
