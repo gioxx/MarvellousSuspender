@@ -516,18 +516,22 @@ export const gsSession = (function() {
         await gsUtils.setTimeout(2000);
       }
     } else {
-      await gsIndexedDb.trimDbItems(await readRecentSessionsMax());
+      await trimRecentSessions();
     }
   }
 
-  // A setting that cannot be read must not stop the trim: fall back to the default.
-  async function readRecentSessionsMax() {
+  // Keep as many recent sessions as the setting says (#587). A setting that cannot
+  // be read must not stop the trim: fall back to the default.
+  async function trimRecentSessions() {
+    let max;
     try {
-      return await gsStorage.getRecentSessionsMax();
-    } catch (e) {
-      gsUtils.warning('gsSession', 'Could not read the recent sessions limit, using the default', e);
-      return gsStorage.RECENT_SESSIONS_MAX_DEFAULT;
+      max = await gsStorage.getRecentSessionsMax();
     }
+    catch (e) {
+      gsUtils.warning('gsSession', 'Could not read the recent sessions limit, using the default', e);
+      max = gsStorage.RECENT_SESSIONS_MAX_DEFAULT;
+    }
+    await gsIndexedDb.trimDbItems(max);
   }
 
   async function handleNewInstall(curVersion) {
@@ -1059,6 +1063,7 @@ export const gsSession = (function() {
     ensureFaviconRepairForSession,
     repairFaviconsNow,
     countTabsWithBrokenSuspendedFavicon,
+    trimRecentSessions,
     FAVICON_REPAIR_ALARM_NAME,
   };
 })();
