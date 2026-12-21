@@ -265,6 +265,39 @@ describe('a background tab that only had its quick setup', () => {
   });
 });
 
+describe('the Tab Health page', () => {
+  // Its restore suspends tabs from the page itself, in the page's own module instances.
+  // With "discard in place of suspend" on, those suspensions hand the tab to the page's
+  // discard manager, which the page never started (#613).
+  it('discards a tab it suspends when discard in place of suspend is on', async () => {
+    const setDiscardInPlace = (value) => cdp.evaluate(worker, `
+      chrome.storage.local.get('gsSettings').then(({ gsSettings }) =>
+        chrome.storage.local.set({ gsSettings: { ...gsSettings, discardInPlaceOfSuspend: ${value} } })).then(() => true)
+    `);
+    await setDiscardInPlace(true);
+    try {
+      const target = server.url('other.html?health=discard');
+      const tab = await openTab(target, { background: true });
+      await waitFor('the page to load', () => cdp.evaluate(tab.sessionId, 'document.readyState === "complete"'));
+      const health = await openExtensionPage('health.html');
+      // The same call the restore makes, from the page, with the page's own modules.
+      await cdp.evaluate(health.sessionId, `(async () => {
+        const { gsTabSuspendManager } = await import('/js/gsTabSuspendManager.js');
+        const live = (await chrome.tabs.query({})).find(({ url }) => url === ${JSON.stringify(target)});
+        gsTabSuspendManager.queueTabForSuspensionAsPromise(live, 1);
+        return true;
+      })()`);
+      const discarded = await waitFor('the tab to be discarded', () => cdp.evaluate(worker, `
+        chrome.tabs.query({ discarded: true }).then((tabs) => tabs.some(({ url }) => url === ${JSON.stringify(target)}) || undefined)
+      `), { timeout: 10000 });
+      expect(discarded).toBe(true);
+    }
+    finally {
+      await setDiscardInPlace(false);
+    }
+  });
+});
+
 describe('the preview of a placeholder', () => {
   // A preview is a large image, and a browser restart, a session restore or turning
   // previews on gives every placeholder its preview at once. A page nobody looks at keeps
