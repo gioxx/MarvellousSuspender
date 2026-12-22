@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "الجلسات الأخيرة"
   },
+  "html_history_recent_sessions_max": {
+    "message": "الجلسات الأخيرة المراد الاحتفاظ بها"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "تخزّن كل جلسة قائمة علامات التبويب الكاملة الخاصة بها، لذا فإن الرقم الأعلى يستخدم مساحة تخزين أكبر ويجعل تحميل هذه الصفحة أبطأ في ملفات التعريف الكبيرة. لا تتأثر الجلسات المحفوظة."
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "من 1 إلى 20، والقيمة الافتراضية 5. تُزال أقدم الجلسات عند بدء تشغيل المتصفح، لذا يسري تقليل الرقم عند بدء تشغيل المتصفح التالي."
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "عند تفعيل مزامنة الإعدادات، ينطبق هذا أيضًا على أجهزة الكمبيوتر الأخرى الخاصة بك."
+  },
   "html_history_saved_sessions": {
     "message": "الجلسات المحفوظة"
   },
