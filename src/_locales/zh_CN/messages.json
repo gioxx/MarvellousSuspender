@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "最近的会话"
   },
+  "html_history_recent_sessions_max": {
+    "message": "保留的最近会话数量"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "每个会话都会存储完整的标签页列表，因此数值越大，占用的存储空间越多，在大型配置文件中此页面的加载也会越慢。已保存的会话不受影响。"
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "范围 1 到 20，默认 5。最旧的会话会在浏览器启动时移除，因此调低数值会在下次启动浏览器时生效。"
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "开启设置同步后，此设置也会应用到你的其他电脑。"
+  },
   "html_history_saved_sessions": {
     "message": "已保存的会话"
   },

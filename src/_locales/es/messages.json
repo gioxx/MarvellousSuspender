@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "Sesiones recientes"
   },
+  "html_history_recent_sessions_max": {
+    "message": "Sesiones recientes que conservar"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "Cada sesión guarda su lista completa de pestañas, así que un número mayor ocupa más almacenamiento y hace que esta página tarde más en cargar en perfiles grandes. Las sesiones guardadas no se ven afectadas."
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "De 1 a 20, 5 por defecto. Las sesiones más antiguas se eliminan al iniciar el navegador, así que reducir el número se aplica en el próximo inicio del navegador."
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "Con la sincronización de la configuración activada, esto también se aplica a tus otros ordenadores."
+  },
   "html_history_saved_sessions": {
     "message": "Sesiones guardadas"
   },

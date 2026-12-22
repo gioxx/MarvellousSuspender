@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "Sesi terbaru"
   },
+  "html_history_recent_sessions_max": {
+    "message": "Jumlah sesi terbaru yang disimpan"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "Setiap sesi menyimpan daftar lengkap tabnya, jadi angka yang lebih tinggi memakai lebih banyak penyimpanan dan membuat halaman ini lebih lambat dimuat pada profil besar. Sesi tersimpan tidak terpengaruh."
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "Dari 1 hingga 20, bawaan 5. Sesi terlama dihapus saat browser dimulai, jadi menurunkan angkanya berlaku saat browser dimulai berikutnya."
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "Jika sinkronisasi pengaturan aktif, ini juga berlaku untuk komputer Anda yang lain."
+  },
   "html_history_saved_sessions": {
     "message": "Sesi tersimpan"
   },
