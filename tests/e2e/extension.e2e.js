@@ -794,7 +794,8 @@ describe('the Session Manager view, when the page gets focus back', () => {
       ${header(id)}.e2eBeforeFocus = true;
       return { top: target.getBoundingClientRect().top, scrollY: window.scrollY };
     })()`);
-    expect(before.top).toBeCloseTo(100, 0);
+    // the browser may stop half a pixel short of the offset asked for
+    expect(Math.abs(before.top - 100)).toBeLessThanOrEqual(1);
     expect(before.scrollY).toBeGreaterThan(500);
     return tab;
   }
