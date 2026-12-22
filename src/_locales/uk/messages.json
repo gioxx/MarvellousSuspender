@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "Нещодавні сесії"
   },
+  "html_history_recent_sessions_max": {
+    "message": "Recent sessions to keep"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "Each session stores its full list of tabs, so a higher number uses more storage and makes this page slower to load on large profiles. Saved sessions are not affected."
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "From 1 to 20, default 5. The oldest sessions are removed when the browser starts, so lowering the number takes effect at the next browser start."
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "With Sync settings on, this applies to your other computers too."
+  },
   "html_history_saved_sessions": {
     "message": "Збережені сесії"
   },
