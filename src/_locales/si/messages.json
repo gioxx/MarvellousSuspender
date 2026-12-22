@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "මෑත සැසි"
   },
+  "html_history_recent_sessions_max": {
+    "message": "තබා ගත යුතු මෑත සැසි ගණන"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "සෑම සැසියක්ම එහි සම්පූර්ණ ටැබ් ලැයිස්තුව ගබඩා කරයි, එබැවින් වැඩි අගයක් වැඩි ගබඩා ඉඩක් භාවිතා කරන අතර විශාල පැතිකඩවල මෙම පිටුව පූරණය වීම මන්දගාමී කරයි. සුරැකි සැසිවලට බලපෑමක් නැත."
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "1 සිට 20 දක්වා, පෙරනිමිය 5. පැරණිතම සැසි බ්‍රවුසරය ආරම්භ වන විට ඉවත් කෙරේ, එබැවින් අගය අඩු කිරීම ඊළඟ බ්‍රවුසර ආරම්භයේදී ක්‍රියාත්මක වේ."
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "සැකසුම් සමමුහූර්තකරණය සක්‍රිය නම්, මෙය ඔබේ අනෙකුත් පරිගණකවලටද අදාළ වේ."
+  },
   "html_history_saved_sessions": {
     "message": "සුරැකි සැසි"
   },
