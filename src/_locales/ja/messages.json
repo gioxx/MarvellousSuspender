@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "最近のセッション"
   },
+  "html_history_recent_sessions_max": {
+    "message": "保持する最近のセッションの数"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "各セッションはタブの完全な一覧を保存するため、数値を大きくすると使用するストレージが増え、大きなプロファイルではこのページの読み込みが遅くなります。保存済みのセッションには影響しません。"
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "1〜20、既定値は5です。古いセッションはブラウザの起動時に削除されるため、数値を小さくした場合は次回のブラウザ起動時に反映されます。"
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "設定の同期がオンの場合、他のコンピューターにも適用されます。"
+  },
   "html_history_saved_sessions": {
     "message": "保存済みのセッション"
   },
