@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "最近的工作階段"
   },
+  "html_history_recent_sessions_max": {
+    "message": "保留的最近工作階段數量"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "每個工作階段都會儲存完整的分頁清單，因此數值越大，使用的儲存空間越多，在大型設定檔中此頁面的載入也會越慢。已儲存的工作階段不受影響。"
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "範圍 1 到 20，預設為 5。最舊的工作階段會在瀏覽器啟動時移除，因此調低數值會在下次啟動瀏覽器時生效。"
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "開啟設定同步後，此設定也會套用到你的其他電腦。"
+  },
   "html_history_saved_sessions": {
     "message": "已儲存的工作階段"
   },
