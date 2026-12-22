@@ -892,6 +892,59 @@ describe('the Session Manager view, when the page gets focus back', () => {
     }
   });
 
+  // The first expansion of the redraw reads the session, then is held: for a while, or for good.
+  const holdFirstExpansion = (tab, id, ms) => cdp.evaluate(tab.sessionId, `import('./js/gsIndexedDb.js').then(({ gsIndexedDb }) => {
+    const original = gsIndexedDb.fetchSessionBySessionId;
+    const probe = globalThis.e2eExpand = { calls: 0, restore: () => { gsIndexedDb.fetchSessionBySessionId = original; } };
+    gsIndexedDb.fetchSessionBySessionId = async function(...args) {
+      if (args[0] !== ${JSON.stringify(id)} || probe.calls++) return original.apply(this, args);
+      const session = await original.apply(this, args);
+      await new Promise((resolve) => { if (${ms}) setTimeout(resolve, ${ms}); });
+      return session;
+    };
+    return true;
+  })`);
+
+  it('does not bring back a tab deleted while the redraw is under way', async () => {
+    const id = '_e2eView580remove';
+    await seedSession(id);
+    const tab = await openExpanded(id);
+    const thrown = cdp.exceptions().length;
+
+    await holdFirstExpansion(tab, id, 800);
+    try {
+      await cdp.evaluate(tab.sessionId, 'window.dispatchEvent(new Event("focus")), true');
+      await waitFor('the redraw to read the session', () => cdp.evaluate(tab.sessionId, 'e2eExpand.calls > 0'));
+      await cdp.evaluate(tab.sessionId, `${row(id, 5)}.querySelector('.removeLink').click(), true`);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+
+      expect(await cdp.evaluate(tab.sessionId, `({
+        deleted: !!${row(id, 5)},
+        rows: ${header(id)}.querySelectorAll('.tabContainer').length,
+      })`)).toEqual({ deleted: false, rows: ROWS - 1 });
+      expect(cdp.exceptions().slice(thrown)).toEqual([]);
+    }
+    finally {
+      await cdp.evaluate(tab.sessionId, 'e2eExpand.restore(), true').catch(() => {});
+    }
+  });
+
+  it('still redraws when a session never finishes expanding', async () => {
+    const id = '_e2eView580stuck';
+    await seedSession(id);
+    const tab = await openExpanded(id);
+
+    await holdFirstExpansion(tab, id, 0);
+    try {
+      await cdp.evaluate(tab.sessionId, 'window.dispatchEvent(new Event("focus")), true');
+      await waitFor('the redrawn header', () => cdp.evaluate(tab.sessionId,
+        `!!${header(id)} && !${header(id)}.e2eBeforeFocus`), { timeout: 15000 });
+    }
+    finally {
+      await cdp.evaluate(tab.sessionId, 'e2eExpand.restore(), true').catch(() => {});
+    }
+  });
+
   it('drops an expanded session deleted before the focus, without an error', async () => {
     const id = '_e2eView580gone';
     await seedSession(id);

@@ -50,24 +50,18 @@ import  { historyUtils }          from './historyUtils.js';
     }
   }
 
-  function removeTab(element, sessionId, windowId, tabId) {
-    var sessionEl, newSessionEl;
-
+  function removeTab(sessionId, windowId, tabId) {
     gsIndexedDb
       .removeTabFromSessionHistory(sessionId, windowId, tabId)
-      .then(async (session) => {
-        gsUtils.removeInternalUrlsFromSession(session);
-        //if we have a valid session returned
-        if (session) {
-          sessionEl = element.parentElement.parentElement;
-          newSessionEl = await createSessionElement(session);
-          sessionEl.parentElement.replaceChild(newSessionEl, sessionEl);
-          toggleSession(newSessionEl, session.sessionId); //async. unhandled promise
-
-          //otherwise assume it was the last tab in session and session has been removed
-        } else {
+      .then((session) => {
+        // no session left means that was its last tab
+        if (!session) {
           window.location.reload();
+          return;
         }
+        // Redrawn like a focus, not edited in place: a redraw already under way holds
+        // what it read before the deletion, and runs once more after it (#580).
+        return render();
       });
   }
 
@@ -289,11 +283,13 @@ import  { historyUtils }          from './historyUtils.js';
     addClickListenerToElement(
       tabEl.getElementsByClassName('removeLink')[0],
       function() {
-        removeTab(tabEl, session.sessionId, window.id, tab.id);
+        removeTab(session.sessionId, window.id, tab.id);
       },
     );
     return tabEl;
   }
+
+  const EXPAND_WAIT_MS = 5000;
 
   // One redraw at a time: the focus that comes with a tab switch, a dialog closing or the
   // page load could start a second one halfway through the first (#580).
@@ -342,7 +338,14 @@ import  { historyUtils }          from './historyUtils.js';
       const expanded = expandedSessionIds();
       const toToggle = newEls.filter((sessionEl) => expanded.has(sessionEl.dataset.sessionId) !== isExpanded(sessionEl));
       if (!toToggle.length) break;
-      await Promise.allSettled(toToggle.map((sessionEl) => toggleSession(sessionEl, sessionEl.dataset.sessionId)));
+      const expansions = Promise.allSettled(toToggle.map((sessionEl) => toggleSession(sessionEl, sessionEl.dataset.sessionId)));
+      // Not waited for past a limit: one that never settles would stop every later redraw.
+      // Its rows are added whenever they are ready.
+      const results = await Promise.race([expansions, new Promise((resolve) => setTimeout(resolve, EXPAND_WAIT_MS))]);
+      if (!results) break;
+      for (const { status, reason } of results) {
+        if (status === 'rejected') gsUtils.warning('history', 'could not expand a session again', reason);
+      }
     }
 
     const view = captureScrollAnchor();
