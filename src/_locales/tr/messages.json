@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "Son oturumlar"
   },
+  "html_history_recent_sessions_max": {
+    "message": "Saklanacak son oturum sayısı"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "Her oturum tam sekme listesini saklar; bu nedenle daha yüksek bir sayı daha fazla depolama alanı kullanır ve büyük profillerde bu sayfanın daha yavaş yüklenmesine neden olur. Kaydedilmiş oturumlar etkilenmez."
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "1 ile 20 arası, varsayılan 5. En eski oturumlar tarayıcı başlatılırken kaldırılır; bu nedenle sayıyı düşürmek tarayıcının bir sonraki başlatılışında geçerli olur."
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "Ayar senkronizasyonu açıkken bu, diğer bilgisayarların için de geçerlidir."
+  },
   "html_history_saved_sessions": {
     "message": "Kaydedilmiş oturumlar"
   },
