@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "Nedávné relace"
   },
+  "html_history_recent_sessions_max": {
+    "message": "Počet uchovávaných nedávných relací"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "Každá relace ukládá celý svůj seznam karet, takže vyšší číslo zabere více místa a u velkých profilů zpomalí načítání této stránky. Uložených relací se to netýká."
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "Od 1 do 20, výchozí 5. Nejstarší relace se odstraňují při spuštění prohlížeče, takže snížení čísla se projeví při příštím spuštění prohlížeče."
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "Se zapnutou synchronizací nastavení to platí i pro tvé ostatní počítače."
+  },
   "html_history_saved_sessions": {
     "message": "Uložené relace"
   },
