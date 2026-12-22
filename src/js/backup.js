@@ -352,7 +352,7 @@ import  { gsUtils }    from './gsUtils.js';
   async function refreshBackupNudgeUI() {
     const el = document.getElementById('backupNudgeNote');
     if (!el) return;
-    const show = await gsBackup.shouldShowBackupNudge();
+    const show = await gsBackup.isBackupNudgeActive();
     el.classList.toggle('hidden', !show);
   }
 
