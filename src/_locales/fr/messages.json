@@ -293,6 +293,18 @@
   "html_history_recent_sessions": {
     "message": "Sessions récentes"
   },
+  "html_history_recent_sessions_max": {
+    "message": "Sessions récentes à conserver"
+  },
+  "html_history_recent_sessions_max_tooltip_line1": {
+    "message": "Chaque session enregistre sa liste complète d'onglets : un nombre plus élevé utilise donc plus d'espace de stockage et ralentit le chargement de cette page sur les gros profils. Les sessions enregistrées ne sont pas concernées."
+  },
+  "html_history_recent_sessions_max_tooltip_line2": {
+    "message": "De 1 à 20, 5 par défaut. Les sessions les plus anciennes sont supprimées au démarrage du navigateur : une valeur plus basse prend donc effet au prochain démarrage du navigateur."
+  },
+  "html_history_recent_sessions_max_tooltip_line3": {
+    "message": "Si la synchronisation des paramètres est activée, cela s'applique aussi à vos autres ordinateurs."
+  },
   "html_history_saved_sessions": {
     "message": "Sessions enregistrées"
   },
