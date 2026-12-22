@@ -544,6 +544,26 @@ describe('the popup', () => {
   });
 });
 
+describe('the Backup page', () => {
+  // Snoozing the reminder must not hide the way to turn it off for good (#543).
+  it('keeps the reminder opt-out reachable while the reminder is snoozed', async () => {
+    const page = await openExtensionPage('backup.html');
+    const nudge = (expression) => cdp.evaluate(page.sessionId, `
+      import('./js/gsBackup.js').then(({ gsBackup }) => ${expression})
+    `);
+    const noteIsDisplayed = `getComputedStyle(document.getElementById('backupNudgeNote')).display !== 'none'`;
+
+    await nudge('gsBackup.dismissBackupNudge()');
+    expect(await nudge('gsBackup.shouldShowBackupNudge()')).toBe(false);
+    const snoozed = await openExtensionPage('backup.html');
+    await waitFor('the note with the opt-out', () => cdp.evaluate(snoozed.sessionId, noteIsDisplayed));
+
+    await cdp.evaluate(snoozed.sessionId, 'document.getElementById("backupNudgeOptOut").click(), true');
+    await waitFor('the opt-out to be saved', () => nudge('gsBackup.isBackupNudgeActive().then((active) => !active)'));
+    expect(await cdp.evaluate(snoozed.sessionId, noteIsDisplayed)).toBe(false);
+  });
+});
+
 describe('a placeholder url forged by a web page', () => {
   it.each([
     ['chrome:', 'chrome://settings/'],

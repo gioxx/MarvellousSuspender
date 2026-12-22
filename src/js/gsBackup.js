@@ -757,15 +757,21 @@ export const gsBackup = (() => {
     }
   }
 
-  async function shouldShowBackupNudge() {
-    const [enabled, optOut, dismissedUntil] = await Promise.all([
+  // The reminder is still in use, even if snoozed: the Backup page keeps its permanent
+  // opt-out reachable for as long as this holds (#543).
+  async function isBackupNudgeActive() {
+    const [enabled, optOut] = await Promise.all([
       gsStorage.getOption(gsStorage.AUTO_BACKUP_ENABLED),
       gsStorage.getOption(gsStorage.BACKUP_NUDGE_OPTOUT),
-      gsStorage.getOption(gsStorage.BACKUP_NUDGE_DISMISSED_UNTIL),
     ]);
-    if (enabled || optOut) {
+    return !enabled && !optOut;
+  }
+
+  async function shouldShowBackupNudge() {
+    if (!await isBackupNudgeActive()) {
       return false;
     }
+    const dismissedUntil = await gsStorage.getOption(gsStorage.BACKUP_NUDGE_DISMISSED_UNTIL);
     return !dismissedUntil || Date.now() > dismissedUntil;
   }
 
@@ -1198,6 +1204,7 @@ export const gsBackup = (() => {
     scheduleBackup,
     cancelBackup,
     syncAlarmWithSettings,
+    isBackupNudgeActive,
     shouldShowBackupNudge,
     syncBackupNudgeBadge,
     dismissBackupNudge,
