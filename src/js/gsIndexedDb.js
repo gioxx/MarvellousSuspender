@@ -577,9 +577,10 @@ export const gsIndexedDb = {
     }
   },
 
-  trimDbItems: async function() {
+  // maxHistories: how many recent sessions to keep. The caller reads it from the settings
+  // (gsStorage.getRecentSessionsMax(), #587), which keeps gsStorage out of this module.
+  trimDbItems: async function(maxHistories = 5) {
     const maxTabItems = 1000;
-    const maxHistories = 5;
 
     try {
       const db = await gsIndexedDb.getDb();
