@@ -73,5 +73,7 @@ describe('gsUtils.findSavedSuspendedUrls', () => {
     expect(gsUtils.findSavedSuspendedUrls([newtab(23, 3, 1, 42)], [3, 8], sessions, 'current', groups).size).toBe(0);
     const noGroups = sessions.map(({ tabGroups, ...s }) => s);
     expect(gsUtils.findSavedSuspendedUrls([newtab(24, 3, 1)], [3, 8], noGroups, 'current', groups).size).toBe(0);
+    // two unknown groups are not the same group
+    expect(gsUtils.findSavedSuspendedUrls([newtab(27, 3, 1, 42)], [3, 8], noGroups, 'current', groups).size).toBe(0);
   });
 });
