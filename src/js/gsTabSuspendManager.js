@@ -250,7 +250,8 @@ export const gsTabSuspendManager = (function() {
     const screenCaptureMethod = await gsStorage.getOption(gsStorage.SCREEN_CAPTURE_METHOD);
     // "Discard in place of suspend" turns every suspension capture-free, so it is read
     // before the loading-state block: a loading tab discarded in place of a suspension
-    // takes the same fast path as one with screen capture off.
+    // takes the same fast path as one with screen capture off, except when the caller
+    // explicitly opted into waiting for the load.
     const discardInPlaceOfSuspend = await gsStorage.getOption(gsStorage.DISCARD_IN_PLACE_OF_SUSPEND);
     executionProps.discardInPlaceOfSuspend = discardInPlaceOfSuspend;
     if (discardInPlaceOfSuspend) {
@@ -271,7 +272,7 @@ export const gsTabSuspendManager = (function() {
         title = tab.title || tab.url;
         await saveSuspendData({ ...tab, title });
       }
-      if ((title || discardInPlaceOfSuspend) && (explicitRequest || screenCaptureMode === '0')) {
+      if ((title || (discardInPlaceOfSuspend && !executionProps.waitForLoad)) && (explicitRequest || screenCaptureMode === '0')) {
         const liveTab = await liveTabIfStillSuspendable(tab, executionProps.precaptureUrl, executionProps.forceLevel);
         if (!isStillCurrent()) {
           return;
