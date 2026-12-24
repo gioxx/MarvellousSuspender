@@ -178,13 +178,14 @@ import  { historyUtils }          from './historyUtils.js';
 
   function restoreScrollAnchor({ anchor, scrollY }) {
     const anchorEl = anchor && [...document.querySelectorAll(ANCHORS)].find((el) => anchorKeyOf(el) === anchor.key);
-    if (!anchorEl) {
-      // gone with its session or tab: back to the old position, as far as the page allows
-      window.scrollTo({ top: scrollY, behavior: 'instant' });
-      return;
+    let top = scrollY; // gone with its session or tab: the old position, as far as the page allows
+    if (anchorEl) {
+      const anchorTop = anchorEl.getBoundingClientRect().top; // lays the new lists out first
+      top = historyItems.anchoredScrollTop(window.scrollY, anchorTop, anchor.offset);
     }
-    const anchorTop = anchorEl.getBoundingClientRect().top; // lays the new lists out first
-    const top = historyItems.anchoredScrollTop(window.scrollY, anchorTop, anchor.offset);
+    // Already there: scrolling to the same place would still stop a smooth scroll under
+    // way, such as the one of "Back to top" when its click also brought the focus.
+    if (Math.abs(top - window.scrollY) < 1) return;
     window.scrollTo({ top, behavior: 'instant' });
   }
 

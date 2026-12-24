@@ -971,6 +971,22 @@ describe('the Session Manager view, when the page gets focus back', () => {
     expect(cdp.exceptions().slice(thrownBefore)).toEqual([]);
   });
 
+  // A click on "Back to top" in a window without the focus also brings the focus, so the
+  // redraw ends while the page is still scrolling up.
+  it('does not stop Back to top when the click brings the focus too', async () => {
+    const id = '_e2eView580top';
+    await seedSession(id);
+    const tab = await openExpanded(id);
+
+    await cdp.evaluate(tab.sessionId, `(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.getElementById("backToTop").click();
+      return true;
+    })()`);
+    await waitFor('the redraw to end', () => cdp.evaluate(tab.sessionId, `!!${header(id)} && !${header(id)}.e2eBeforeFocus`));
+    await waitFor('the page to reach the top', () => cdp.evaluate(tab.sessionId, 'window.scrollY === 0'), { timeout: 5000 });
+  });
+
   // The end of a redraw looks for tabs suspended by another suspender. A tab that is still
   // opening has no url yet, and must neither break that scan nor hide the tabs after it.
   it('counts the tabs of another suspender past a tab that is still opening', async () => {
