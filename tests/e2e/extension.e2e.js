@@ -324,6 +324,50 @@ describe('the Tab Health page', () => {
   });
 });
 
+describe('the Tab Health restore', () => {
+  // It opens one suspended tab per site for its favicon, suspends it again, then reloads
+  // the other suspended tabs of the site. The reload used to reach the first tab too, while
+  // it was still on its way back to its suspended page, and left it unsuspended (#598).
+  it('leaves the tab it opened suspended, with its favicon, and reloads the others of the site', async () => {
+    const urls = ['icon.html?restore=first', 'other.html?restore=second'].map((name) => server.url(name));
+    const tabs = [];
+    for (const url of urls) {
+      const tab = await openTab(placeholder(url), { background: true });
+      await waitFor('the placeholder to be ready', () => cdp.evaluate(tab.sessionId, PLACEHOLDER_READY));
+      await cdp.evaluate(tab.sessionId, 'globalThis.e2eBeforeRestore = true');
+      tabs.push(tab);
+    }
+
+    const health = await openExtensionPage('health.html');
+    await waitFor('the page to be set up', () => cdp.evaluate(health.sessionId, '!!document.getElementById("scanButton").onclick'));
+    await cdp.evaluate(health.sessionId, 'document.getElementById("scanButton").click(), true');
+    await waitFor('the scan to offer the restore', () => cdp.evaluate(health.sessionId, `
+      getComputedStyle(document.getElementById('actionSection')).display !== 'none'
+        && document.getElementById('actionButton').textContent.toLowerCase().includes('restore 1 ')
+    `));
+    await cdp.evaluate(health.sessionId, 'document.getElementById("actionButton").click(), true');
+    await waitFor('the restore to end', () => cdp.evaluate(health.sessionId,
+      'document.getElementById("actionResults").textContent.trim() !== ""'), { timeout: 20000 });
+
+    await cdp.waitForUrl(tabs[0].targetId, 'the tab it opened to be suspended again', isPlaceholder, { timeout: 5000 });
+    const seen = await urlsDuring(tabs[0], INERT_WINDOW);
+    expect(seen).toHaveLength(1);
+    expect(isPlaceholder(seen[0])).toBe(true);
+    await waitFor('its suspended page to be a new one', () => cdp.evaluate(tabs[0].sessionId,
+      'document.readyState === "complete" && !globalThis.e2eBeforeRestore'));
+    // The page had been given the default icon when it was first suspended. The real one,
+    // which Chrome has had since the page was opened, must not lose to that earlier answer.
+    await waitFor('its favicon to be cached', () => cdp.evaluate(health.sessionId, `(async () => {
+      const { gsFavicon } = await import('./js/gsFavicon.js');
+      const { gsIndexedDb } = await import('./js/gsIndexedDb.js');
+      const { gsUtils } = await import('./js/gsUtils.js');
+      return gsFavicon.isFaviconMetaValid(await gsIndexedDb.fetchFaviconMeta(gsUtils.getRootUrl(${JSON.stringify(urls[0])}, true, false)));
+    })()`), { timeout: 5000 });
+    await waitFor('the other tab to have been reloaded', () => cdp.evaluate(tabs[1].sessionId,
+      'document.readyState === "complete" && !globalThis.e2eBeforeRestore'));
+  });
+});
+
 describe('the preview of a placeholder', () => {
   // A preview is a large image, and a browser restart, a session restore or turning
   // previews on gives every placeholder its preview at once. A page nobody looks at keeps
