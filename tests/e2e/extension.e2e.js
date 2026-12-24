@@ -325,11 +325,9 @@ describe('the Tab Health page', () => {
 });
 
 describe('the Tab Health restore', () => {
-  // It opens one suspended tab per site for its favicon, suspends it again, then reloads
-  // the other suspended tabs of the site. The reload used to reach the first tab too, while
-  // it was still on its way back to its suspended page, and left it unsuspended (#598).
-  it('leaves the tab it opened suspended, with its favicon, and reloads the others of the site', async () => {
-    const urls = ['icon.html?restore=first', 'other.html?restore=second'].map((name) => server.url(name));
+  // Opens a placeholder for each url, then clicks through to the restore on the page. With
+  // `ownWindow` the page gets a window to itself, and the first tab is the one shown in the other.
+  async function startRestore(urls, { ownWindow = false } = {}) {
     const tabs = [];
     for (const url of urls) {
       const tab = await openTab(placeholder(url), { background: true });
@@ -338,16 +336,28 @@ describe('the Tab Health restore', () => {
       tabs.push(tab);
     }
 
-    const health = await openExtensionPage('health.html');
+    const health = await openExtensionPage('health.html', { newWindow: ownWindow });
     await waitFor('the page to be set up', () => cdp.evaluate(health.sessionId, '!!document.getElementById("scanButton").onclick'));
     await cdp.evaluate(health.sessionId, 'document.getElementById("scanButton").click(), true');
     await waitFor('the scan to offer the restore', () => cdp.evaluate(health.sessionId, `
       getComputedStyle(document.getElementById('actionSection')).display !== 'none'
         && document.getElementById('actionButton').textContent.toLowerCase().includes('restore 1 ')
     `));
+    if (ownWindow) await cdp.activate(tabs[0]);
     await cdp.evaluate(health.sessionId, 'document.getElementById("actionButton").click(), true');
-    await waitFor('the restore to end', () => cdp.evaluate(health.sessionId,
-      'document.getElementById("actionResults").textContent.trim() !== ""'), { timeout: 20000 });
+    return { tabs, health };
+  }
+
+  const restoreEnds = (health, timeout) => waitFor('the restore to end', () => cdp.evaluate(health.sessionId,
+    'document.getElementById("actionResults").textContent.trim() !== ""'), { timeout });
+
+  // It opens one suspended tab per site for its favicon, suspends it again, then reloads
+  // the other suspended tabs of the site. The reload used to reach the first tab too, while
+  // it was still on its way back to its suspended page, and left it unsuspended (#598).
+  it('leaves the tab it opened suspended, with its favicon, and reloads the others of the site', async () => {
+    const urls = ['icon.html?restore=first', 'other.html?restore=second'].map((name) => server.url(name));
+    const { tabs, health } = await startRestore(urls);
+    await restoreEnds(health, 20000);
 
     await cdp.waitForUrl(tabs[0].targetId, 'the tab it opened to be suspended again', isPlaceholder, { timeout: 5000 });
     const seen = await urlsDuring(tabs[0], INERT_WINDOW);
@@ -365,6 +375,58 @@ describe('the Tab Health restore', () => {
     })()`), { timeout: 5000 });
     await waitFor('the other tab to have been reloaded', () => cdp.evaluate(tabs[1].sessionId,
       'document.readyState === "complete" && !globalThis.e2eBeforeRestore'));
+  });
+
+  // The restore suspends the tabs it opened by itself, a few seconds later: a tab the user has
+  // switched to in the meantime was taken away while they were looking at it (#628).
+  it('leaves a tab it opened alone once the user has switched to it', async () => {
+    const urls = ['other.html?visited=first', 'page.html?visited=second'].map((name) => server.url(name));
+    const { tabs, health } = await startRestore(urls);
+    await cdp.waitForUrl(tabs[0].targetId, 'the restore to open the tab', (url) => url === urls[0]);
+    await cdp.activate(tabs[0]);
+    await waitFor('the page to load', () => cdp.evaluate(tabs[0].sessionId, 'document.readyState === "complete"'));
+    await cdp.evaluate(tabs[0].sessionId, 'globalThis.e2eSeenByTheUser = true');
+
+    await restoreEnds(health, 20000);
+    expect(await urlsDuring(tabs[0], INERT_WINDOW)).toEqual([urls[0]]);
+    // Not reloaded either: whatever was typed in the page would be gone.
+    expect(await cdp.evaluate(tabs[0].sessionId, 'globalThis.e2eSeenByTheUser')).toBe(true);
+    await waitFor('the other tab to have been reloaded', () => cdp.evaluate(tabs[1].sessionId,
+      'document.readyState === "complete" && !globalThis.e2eBeforeRestore'));
+  });
+
+  // The tab is already the active one of its window, so only the focused window changes.
+  it('leaves a tab it opened alone once the user has switched to its window', async () => {
+    const url = server.url('other.html?visited=window');
+    const { tabs, health } = await startRestore([url], { ownWindow: true });
+    await cdp.waitForUrl(tabs[0].targetId, 'the restore to open the tab', (seen) => seen === url);
+    // Headless Chrome reports every window as focused, and says one has gained focus only when
+    // it comes back from being minimized.
+    const before = await cdp.evaluate(worker, `(async () => {
+      const { active, windowId } = (await chrome.tabs.query({})).find((tab) => tab.url === ${JSON.stringify(url)});
+      const { focused } = await chrome.windows.update(windowId, { state: 'minimized' });
+      await chrome.windows.update(windowId, { state: 'normal' });
+      return { active, focused };
+    })()`);
+    // Otherwise this would be a switch between tabs, or none at all.
+    expect(before).toEqual({ active: true, focused: false });
+
+    await restoreEnds(health, 20000);
+    expect(await urlsDuring(tabs[0], INERT_WINDOW)).toEqual([url]);
+  });
+
+  it('stops waiting to suspend a tab that is still loading once the user has switched to it', async () => {
+    const url = server.url('loading.html?visited=loading');
+    const { tabs, health } = await startRestore([url]);
+    await waitFor('its suspension to be waiting for the page', () => cdp.evaluate(health.sessionId, `(async () => {
+      const { gsTabSuspendManager } = await import('/js/gsTabSuspendManager.js');
+      const live = (await chrome.tabs.query({})).find((tab) => tab.url === ${JSON.stringify(url)});
+      return !!live && gsTabSuspendManager.getQueuedTabDetails(live)?.status === 'sleeping';
+    })()`), { timeout: 12000 });
+    await cdp.activate(tabs[0]);
+    // Well before the 30 seconds the page would have been given.
+    await restoreEnds(health, 5000);
+    expect(await urlsDuring(tabs[0], INERT_WINDOW)).toEqual([url]);
   });
 });
 
