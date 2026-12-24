@@ -381,7 +381,8 @@ import  { historyUtils }          from './historyUtils.js';
     const foundExts = {};
     for (const tab of tabs) {
       // console.log('tabs query', tab.url);
-      const url = new URL(tab.url || '');
+      if (!tab.url) continue; // a tab still opening has no url yet
+      const url = new URL(tab.url);
       if (url.protocol.match(/extension:$/i)
         && url.pathname.match(/\/(suspend(ed)?|park).html$/i)
         && url.host.toLowerCase() !== chrome.runtime.id

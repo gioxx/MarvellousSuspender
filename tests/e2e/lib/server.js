@@ -17,6 +17,9 @@ export async function startFixtureServer() {
       response.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
       return;
     }
+    // A page asked for with ?unanswered never gets its answer: until a test closes the tab,
+    // it is one that is still opening.
+    if (request.url.endsWith('?unanswered')) return;
     readFile(new URL(name, FIXTURES)).then(
       (body) => response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body),
       () => response.writeHead(500, { 'content-type': 'text/plain' }).end('unreadable fixture'),

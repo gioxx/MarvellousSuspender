@@ -971,6 +971,27 @@ describe('the Session Manager view, when the page gets focus back', () => {
     expect(cdp.exceptions().slice(thrownBefore)).toEqual([]);
   });
 
+  // The end of a redraw looks for tabs suspended by another suspender. A tab that is still
+  // opening has no url yet, and must neither break that scan nor hide the tabs after it.
+  it('counts the tabs of another suspender past a tab that is still opening', async () => {
+    const GREAT_SUSPENDER = 'klbibkeccnjlkjkiokjodocebajanakg';
+    const tab = await openExtensionPage('history.html');
+    const thrownBefore = cdp.exceptions().length;
+
+    const opening = server.url('page.html?unanswered');
+    await openTab(opening, { background: true });
+    await openTab(`chrome-extension://${GREAT_SUSPENDER}/suspended.html`, { background: true });
+    await waitFor('the opening tab to come first, with no url', () => cdp.evaluate(worker, `chrome.tabs.query({}).then((tabs) => {
+      const at = tabs.findIndex(({ url, pendingUrl }) => !url && pendingUrl === ${JSON.stringify(opening)});
+      return at !== -1 && tabs.findIndex(({ url }) => url?.includes(${JSON.stringify(GREAT_SUSPENDER)})) > at;
+    })`));
+
+    await cdp.evaluate(tab.sessionId, 'window.dispatchEvent(new Event("focus")), true');
+    await waitFor('the other suspender\'s tab to be counted', () => cdp.evaluate(tab.sessionId,
+      'document.getElementById("migrateFromName").textContent === "The Great Suspender: 1 tabs"'));
+    expect(cdp.exceptions().slice(thrownBefore)).toEqual([]);
+  });
+
   it('runs overlapping redraws one after the other, and once more for all that came during one', async () => {
     const id = '_e2eView580overlap';
     await seedSession(id);
