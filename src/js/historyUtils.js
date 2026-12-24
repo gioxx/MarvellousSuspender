@@ -273,6 +273,7 @@ export const historyUtils = (() => {
         let count = 0;
         const to_id = chrome.runtime.id;
         for (const tab of tabs) {
+          if (!tab.url) continue; // a tab still opening has no url yet
           const url       = new URL(tab.url);
           if (url.host === from_id && url.pathname.match(/\/(suspend(ed)?|park).html$/i)) {
             count += 1;
