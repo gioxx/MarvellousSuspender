@@ -220,7 +220,7 @@ import  { gsSession }             from './gsSession.js';
     const suspendQueue  = [];
     await performAction('restore2', tabsHosts, async (tab) => {
       suspendQueue.push(new Promise((resolve) => setTimeout(async () => {
-        await gsTabSuspendManager.queueTabForSuspensionAsPromise(tab, 1);
+        await gsTabSuspendManager.queueTabForSuspensionAsPromise(tab, 1, { waitForLoad: true });
         resolve(0);
       }, 3000)));
     });
