@@ -14,6 +14,10 @@ export const gsTabSuspendManager = (function() {
 
   const DEFAULT_CONCURRENT_SUSPENSIONS = 3;
   const DEFAULT_SUSPENSION_TIMEOUT = 60 * 1000;
+  // How long a job queued with waitForLoad waits for the page. Without a limit of its own, a
+  // page that never finishes loading would hold its caller until the queue's overall deadline,
+  // five minutes at best (#598).
+  const LOAD_WAIT_LIMIT = 30 * 1000;
   const PREVIEW_RENDER_TIMEOUT = 20 * 1000;
   const PREVIEW_RENDER_TIMEOUT_HIGH_QUALITY = 45 * 1000;
 
@@ -265,14 +269,17 @@ export const gsTabSuspendManager = (function() {
       let title = savedTabInfo?.title;
       // An explicit suspension request must not wait for a page that may never finish
       // loading, whatever the capture mode. Callers that just opened or reloaded the tab
-      // themselves opt out via waitForLoad so Chrome still fetches the favicon and preview.
+      // themselves opt out via waitForLoad so Chrome still fetches the favicon and preview,
+      // for as long as LOAD_WAIT_LIMIT allows.
       // Use the live tab snapshot when no earlier suspension saved a title, and persist it for history.
-      const explicitRequest = executionProps.forceLevel === 1 && !executionProps.waitForLoad;
+      executionProps.loadWaitEnd ??= Date.now() + LOAD_WAIT_LIMIT;
+      const waitForLoad = executionProps.waitForLoad && Date.now() < executionProps.loadWaitEnd;
+      const explicitRequest = executionProps.forceLevel === 1 && !waitForLoad;
       if (explicitRequest && !title && !discardInPlaceOfSuspend) {
         title = tab.title || tab.url;
         await saveSuspendData({ ...tab, title });
       }
-      if ((title || (discardInPlaceOfSuspend && !executionProps.waitForLoad)) && (explicitRequest || screenCaptureMode === '0')) {
+      if (!waitForLoad && (title || discardInPlaceOfSuspend) && (explicitRequest || screenCaptureMode === '0')) {
         const liveTab = await liveTabIfStillSuspendable(tab, executionProps.precaptureUrl, executionProps.forceLevel);
         if (!isStillCurrent()) {
           return;

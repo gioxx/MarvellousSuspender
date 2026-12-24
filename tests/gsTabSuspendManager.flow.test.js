@@ -347,6 +347,45 @@ describe('suspension flow for a tab that is loading', () => {
     await expect(promise).rejects.toBeDefined();
   });
 
+  // Tab info saved by an earlier suspension gives a title, not a favicon: a caller that asks
+  // for the load still needs it (#598).
+  it.each([
+    ['screen capture off', {}],
+    ['discard in place of suspend and screen capture on', { SCREEN_CAPTURE: '1', DISCARD_IN_PLACE_OF_SUSPEND: true }],
+  ])('waits for load with waitForLoad when tab info was saved for the url, with %s', async (_label, options) => {
+    await setOptions(gsStorage, options);
+    gsIndexedDb.fetchTabInfo.mockResolvedValue({ title: 'Saved title', url: NORMAL_URL });
+    const tab = makeTab({ status: 'loading', title: 'New tab loading' });
+    tabsGetGives(tab);
+    const promise = manager.queueTabForSuspensionAsPromise(tab, 1, { waitForLoad: true });
+    const settled = promise.catch(() => 'cancelled');
+    await vi.advanceTimersByTimeAsync(QUEUE_CHECK_INTERVAL);
+    expect(gsTabDiscardManager.queueTabForDiscard).not.toHaveBeenCalled();
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(manager.getQueuedTabDetails(tab)).toMatchObject({ status: 'sleeping', requeues: 1, executionProps: { waitForLoad: true, refetchTab: true } });
+    manager.unqueueTabForSuspension(tab);
+    expect(await settled).toBe('cancelled');
+  });
+
+  // Whoever waits for the load is held up too: the Tab Health restore, by every tab it opened.
+  it.each([
+    ['the title saved earlier', 'Saved', {}],
+    ['the title saved earlier, screen capture on', 'Saved', { SCREEN_CAPTURE: '1' }],
+    ['its own title when none was saved', undefined, {}],
+  ])('stops waiting for a page that never finishes loading, and suspends it with %s', async (_label, savedTitle, options) => {
+    await setOptions(gsStorage, options);
+    gsIndexedDb.fetchTabInfo.mockResolvedValue(savedTitle && { title: savedTitle, url: NORMAL_URL });
+    const tab = makeTab({ status: 'loading', title: 'Loading' });
+    chrome.tabs.get.mockImplementation((tabId, callback) => callback(tab));
+    const outcome = track(manager.queueTabForSuspensionAsPromise(tab, 1, { waitForLoad: true }));
+    await advance(25 * 1000);
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    await advance(10 * 1000);
+    expect(chrome.tabs.update).toHaveBeenCalledTimes(1);
+    expect(chrome.tabs.update.mock.calls[0][1]).toEqual({ url: suspendedUrlOf(NORMAL_URL, savedTitle ?? 'Loading', 0) });
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+  });
+
   it('leaves a loading tab alone if it navigated while its saved info was read', async () => {
     const held = deferred();
     gsIndexedDb.fetchTabInfo.mockReturnValueOnce(held.promise);
