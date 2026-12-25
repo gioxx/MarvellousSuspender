@@ -202,6 +202,24 @@ import  { gsSession }             from './gsSession.js';
     addProgressBar('restore3');
     logClear('actionResults');
 
+    // Nobody asked to suspend the tabs opened below, so one the user switches to stays open
+    // (#628). Their suspension is at force level 1, which neither the active-tab check nor
+    // the service worker's own cancel on focus applies to.
+    const visited     = new Set();
+    const onActivated = ({ tabId }) => {
+      if (!tabsHosts.some((tab) => tab.id === tabId)) return;
+      visited.add(tabId);
+      gsTabSuspendManager.unqueueTabForSuspension({ id: tabId });
+    };
+    // Going to another window activates no tab: the one shown there was active already.
+    const onWindowFocused = async (windowId) => {
+      if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+      const [tab] = await gsChrome.tabsQuery({ active: true, windowId });
+      if (tab?.id) onActivated({ tabId: tab.id });
+    };
+    chrome.tabs.onActivated.addListener(onActivated);
+    chrome.windows.onFocusChanged.addListener(onWindowFocused);
+
     const reloadQueue   = [];
     await performAction('restore1', tabsHosts, async (tab) => {
       await tgs.unsuspendTab(tab);
@@ -211,7 +229,7 @@ import  { gsSession }             from './gsSession.js';
       // Triggering a tab reload appears to pull in the favicon...
       // This 1 second delay could probably be replaced by a tab state listener, but for now keeping it simple
       reloadQueue.push(new Promise((resolve) => setTimeout(async () => {
-        if (tab.id) await chrome.tabs.reload(tab.id);
+        if (tab.id && !visited.has(tab.id)) await chrome.tabs.reload(tab.id);
         resolve(0);
       }, 2000)));
     });
@@ -220,11 +238,16 @@ import  { gsSession }             from './gsSession.js';
     const suspendQueue  = [];
     await performAction('restore2', tabsHosts, async (tab) => {
       suspendQueue.push(new Promise((resolve) => setTimeout(async () => {
-        await gsTabSuspendManager.queueTabForSuspensionAsPromise(tab, 1, { waitForLoad: true });
+        if (!visited.has(tab.id)) {
+          await gsTabSuspendManager.queueTabForSuspensionAsPromise(tab, 1, { waitForLoad: true })
+            .catch((error) => gsUtils.log(tab.id, 'restoreTabs', 'Suspension cancelled', error));
+        }
         resolve(0);
       }, 3000)));
     });
     await Promise.all(suspendQueue);
+    chrome.tabs.onActivated.removeListener(onActivated);
+    chrome.windows.onFocusChanged.removeListener(onWindowFocused);
 
 
     await performAction('restore3', tabsSuspended, async (tab) => {
