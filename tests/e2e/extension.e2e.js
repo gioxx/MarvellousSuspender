@@ -343,7 +343,7 @@ describe('the Tab Health restore', () => {
     await cdp.evaluate(health.sessionId, 'document.getElementById("scanButton").click(), true');
     await waitFor('the scan to offer the restore', () => cdp.evaluate(health.sessionId, `
       getComputedStyle(document.getElementById('actionSection')).display !== 'none'
-        && document.getElementById('actionButton').textContent.toLowerCase().includes('restore 1 ')
+        && document.getElementById('actionButton').textContent === chrome.i18n.getMessage('html_health_restore_button', '1')
     `));
     await cdp.evaluate(health.sessionId, 'document.getElementById("actionButton").click(), true');
     await waitFor('the restore to end', () => cdp.evaluate(health.sessionId,
