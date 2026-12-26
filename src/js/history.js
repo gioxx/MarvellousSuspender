@@ -50,24 +50,18 @@ import  { historyUtils }          from './historyUtils.js';
     }
   }
 
-  function removeTab(element, sessionId, windowId, tabId) {
-    var sessionEl, newSessionEl;
-
+  function removeTab(sessionId, windowId, tabId) {
     gsIndexedDb
       .removeTabFromSessionHistory(sessionId, windowId, tabId)
-      .then(async (session) => {
-        gsUtils.removeInternalUrlsFromSession(session);
-        //if we have a valid session returned
-        if (session) {
-          sessionEl = element.parentElement.parentElement;
-          newSessionEl = await createSessionElement(session);
-          sessionEl.parentElement.replaceChild(newSessionEl, sessionEl);
-          toggleSession(newSessionEl, session.sessionId); //async. unhandled promise
-
-          //otherwise assume it was the last tab in session and session has been removed
-        } else {
+      .then((session) => {
+        // no session left means that was its last tab
+        if (!session) {
           window.location.reload();
+          return;
         }
+        // Redrawn like a focus, not edited in place: a redraw already under way holds
+        // what it read before the deletion, and runs once more after it (#580).
+        return render();
       });
   }
 
@@ -87,7 +81,7 @@ import  { historyUtils }          from './historyUtils.js';
       return;
     }
 
-    gsIndexedDb
+    return gsIndexedDb
       .fetchSessionBySessionId(sessionId)
       .then(async function(curSession) {
         if (!curSession || !curSession.windows) {
@@ -121,7 +115,78 @@ import  { historyUtils }          from './historyUtils.js';
             sessionContentsEl.appendChild(tabEl);
           }
         }
+        markOpenedRow(sessionContentsEl);
       });
+  }
+
+  // The view a redraw puts back (#580): the expanded sessions, the row or session at the
+  // top of the viewport, and the row last opened, highlighted. For the life of the page.
+  let openedRowKey = null;
+
+  function rowKeyOf(tabEl) {
+    const sessionId = tabEl.closest('.sessionContainer')?.dataset.sessionId;
+    return historyItems.tabRowKey(sessionId, tabEl.dataset.windowId, tabEl.dataset.tabid);
+  }
+
+  function markOpenedRow(root) {
+    for (const tabEl of root.querySelectorAll('.tabContainer')) {
+      const opened = openedRowKey !== null && rowKeyOf(tabEl) === openedRowKey;
+      tabEl.classList.toggle('lastOpened', opened);
+      const link = tabEl.querySelector('a.historyLink');
+      if (opened) link?.setAttribute('aria-current', 'true');
+      else link?.removeAttribute('aria-current');
+    }
+  }
+
+  function onRowOpened(event) {
+    if (event.type === 'auxclick' && event.button !== 1) return;
+    const tabEl = event.target.closest?.('a.historyLink')?.closest('.tabContainer');
+    if (!tabEl) return;
+    openedRowKey = rowKeyOf(tabEl);
+    markOpenedRow(document);
+  }
+  document.addEventListener('click', onRowOpened);
+  document.addEventListener('auxclick', onRowOpened);
+
+  // By the icon, which a click turns at once, so a session whose rows are still loading
+  // counts as expanded and one just collapsed does not.
+  function isExpanded(sessionEl) {
+    return sessionEl.querySelector('.sessionIcon')?.getAttribute('data-icon') === 'square-minus';
+  }
+
+  function expandedSessionIds() {
+    return new Set([...document.querySelectorAll('.sessionContainer')]
+      .filter(isExpanded)
+      .map((sessionEl) => sessionEl.dataset.sessionId));
+  }
+
+  const ANCHORS = '.sessionContainer > .sessionLink, .tabContainer';
+
+  function anchorKeyOf(el) {
+    return el.classList.contains('tabContainer')
+      ? `row:${rowKeyOf(el)}`
+      : `session:${el.closest('.sessionContainer').dataset.sessionId}`;
+  }
+
+  function captureScrollAnchor() {
+    const boxes = [...document.querySelectorAll(ANCHORS)].map((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return { key: anchorKeyOf(el), top, bottom };
+    });
+    return { anchor: historyItems.pickScrollAnchor(boxes), scrollY: window.scrollY };
+  }
+
+  function restoreScrollAnchor({ anchor, scrollY }) {
+    const anchorEl = anchor && [...document.querySelectorAll(ANCHORS)].find((el) => anchorKeyOf(el) === anchor.key);
+    let top = scrollY; // gone with its session or tab: the old position, as far as the page allows
+    if (anchorEl) {
+      const anchorTop = anchorEl.getBoundingClientRect().top; // lays the new lists out first
+      top = historyItems.anchoredScrollTop(window.scrollY, anchorTop, anchor.offset);
+    }
+    // Already there: scrolling to the same place would still stop a smooth scroll under
+    // way, such as the one of "Back to top" when its click also brought the focus.
+    if (Math.abs(top - window.scrollY) < 1) return;
+    window.scrollTo({ top, behavior: 'instant' });
   }
 
   function addClickListenerToElement(element, func) {
@@ -219,13 +284,19 @@ import  { historyUtils }          from './historyUtils.js';
     addClickListenerToElement(
       tabEl.getElementsByClassName('removeLink')[0],
       function() {
-        removeTab(tabEl, session.sessionId, window.id, tab.id);
+        removeTab(session.sessionId, window.id, tab.id);
       },
     );
     return tabEl;
   }
 
-  async function render() {
+  const EXPAND_WAIT_MS = 5000;
+
+  // One redraw at a time: the focus that comes with a tab switch, a dialog closing or the
+  // page load could start a second one halfway through the first (#580).
+  const render = historyItems.singleFlight(renderPage);
+
+  async function renderPage() {
 
     await gsSession.updateCurrentSession();
 
@@ -236,19 +307,19 @@ import  { historyUtils }          from './historyUtils.js';
       importSessionActionEl = document.getElementById('importSessionAction'),
       firstSession = true;
 
-    currentDiv.innerHTML = '';
-    sessionsDiv.innerHTML = '';
-    historyDiv.innerHTML = '';
+    // Built off the page and swapped in at once (#580): emptying the lists first collapsed
+    // the page, which sent the scroll back to the top.
+    const currentEls = [], sessionsEls = [], historyEls = [];
 
     const currentSessions = await gsIndexedDb.fetchCurrentSessions();
     for (const session of currentSessions) {
       gsUtils.removeInternalUrlsFromSession(session);
       const sessionEl = await createSessionElement(session);
       if (firstSession) {
-        currentDiv.appendChild(sessionEl);
+        currentEls.push(sessionEl);
         firstSession = false;
       } else {
-        sessionsDiv.appendChild(sessionEl);
+        sessionsEls.push(sessionEl);
       }
     };
 
@@ -256,8 +327,35 @@ import  { historyUtils }          from './historyUtils.js';
     for (const session of savedSessions) {
       gsUtils.removeInternalUrlsFromSession(session);
       const sessionEl = await createSessionElement(session);
-      historyDiv.appendChild(sessionEl);
+      historyEls.push(sessionEl);
     };
+
+    // Expand again what the page shows expanded. A session that is gone is not in the new
+    // lists; one that fails to expand is still listed. The user can expand or collapse a
+    // session on the page still shown while this waits, so it looks again until the two
+    // agree, a few rounds at most.
+    const newEls = [...currentEls, ...sessionsEls, ...historyEls];
+    for (let round = 0; round < 3; round++) {
+      const expanded = expandedSessionIds();
+      const toToggle = newEls.filter((sessionEl) => expanded.has(sessionEl.dataset.sessionId) !== isExpanded(sessionEl));
+      if (!toToggle.length) break;
+      const expansions = Promise.allSettled(toToggle.map((sessionEl) => toggleSession(sessionEl, sessionEl.dataset.sessionId)));
+      // Not waited for past a limit: one that never settles would stop every later redraw.
+      // Its rows are added whenever they are ready.
+      const results = await Promise.race([expansions, new Promise((resolve) => setTimeout(resolve, EXPAND_WAIT_MS))]);
+      if (!results) break;
+      for (const { status, reason } of results) {
+        if (status === 'rejected') gsUtils.warning('history', 'could not expand a session again', reason);
+      }
+    }
+
+    const view = captureScrollAnchor();
+    currentDiv.replaceChildren(...currentEls);
+    sessionsDiv.replaceChildren(...sessionsEls);
+    historyDiv.replaceChildren(...historyEls);
+    restoreScrollAnchor(view);
+    // a row opened while this ran was marked on the page it replaced
+    markOpenedRow(document);
 
     importSessionActionEl.addEventListener( 'change', historyUtils.importSession, false );
     importSessionEl.onclick = function() {
@@ -284,7 +382,8 @@ import  { historyUtils }          from './historyUtils.js';
     const foundExts = {};
     for (const tab of tabs) {
       // console.log('tabs query', tab.url);
-      const url = new URL(tab.url || '');
+      if (!tab.url) continue; // a tab still opening has no url yet
+      const url = new URL(tab.url);
       if (url.protocol.match(/extension:$/i)
         && url.pathname.match(/\/(suspend(ed)?|park).html$/i)
         && url.host.toLowerCase() !== chrome.runtime.id
