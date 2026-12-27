@@ -586,7 +586,8 @@ describe('the Backup page', () => {
 
     await cdp.evaluate(snoozed.sessionId, 'document.getElementById("backupNudgeOptOut").click(), true');
     await waitFor('the opt-out to be saved', () => nudge('gsBackup.isBackupNudgeActive().then((active) => !active)'));
-    expect(await cdp.evaluate(snoozed.sessionId, noteIsDisplayed)).toBe(false);
+    // The page hides the note only once the choice has been saved.
+    await waitFor('the note to be hidden', () => cdp.evaluate(snoozed.sessionId, `!(${noteIsDisplayed})`));
   });
 });
 
