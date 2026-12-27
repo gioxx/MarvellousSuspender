@@ -220,7 +220,9 @@ export const gsFavicon = (() => {
     const chromeFavIconUrl = getChromeFavIconUrl(url);
     gsUtils.log('gsFavicon', 'buildFaviconMetaFromChrome', url, chromeFavIconUrl);
     try {
-      const faviconMeta = await buildFaviconMeta(chromeFavIconUrl);
+      // A url not asked before: extension pages keep getting the image they first loaded from
+      // the same one, so a page once given the default icon never saw the real one (#598).
+      const faviconMeta = await buildFaviconMeta(`${chromeFavIconUrl}&t=${Date.now()}`);
       const isValid     = await isFaviconMetaValid(faviconMeta);
       if (isValid) {
         return faviconMeta;

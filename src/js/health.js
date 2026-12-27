@@ -228,6 +228,10 @@ import  { gsSession }             from './gsSession.js';
 
 
     await performAction('restore3', tabsSuspended, async (tab) => {
+      // Not the tabs opened above. Their suspension ends when the way back to the suspended
+      // page starts, not when they get there: a reload now would hit the original page and
+      // leave them unsuspended (#598). The page they are going to is a new one anyway.
+      if (tabsHosts.includes(tab)) return;
       await gsUtils.resuspendSuspendedTab(tab);
       await new Promise((resolve) => setTimeout(resolve, 10));  // Give the browser some time to process the tabs
     });
