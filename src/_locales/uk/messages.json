@@ -294,16 +294,16 @@
     "message": "Нещодавні сесії"
   },
   "html_history_recent_sessions_max": {
-    "message": "Recent sessions to keep"
+    "message": "Кількість нещодавніх сеансів для збереження"
   },
   "html_history_recent_sessions_max_tooltip_line1": {
-    "message": "Each session stores its full list of tabs, so a higher number uses more storage and makes this page slower to load on large profiles. Saved sessions are not affected."
+    "message": "Кожна сесія зберігає повний список вкладок, тому чим більше їх кількість, тим більше місця займає сесія і тим повільніше завантажується ця сторінка у великих профілях. Це не впливає на збережені сесії."
   },
   "html_history_recent_sessions_max_tooltip_line2": {
-    "message": "From 1 to 20, default 5. The oldest sessions are removed when the browser starts, so lowering the number takes effect at the next browser start."
+    "message": "Від 1 до 20, значення за замовчуванням — 5. Найстаріші сесії видаляються під час запуску браузера, тому зменшення цього значення набуває чинності під час наступного запуску браузера."
   },
   "html_history_recent_sessions_max_tooltip_line3": {
-    "message": "With Sync settings on, this applies to your other computers too."
+    "message": "Якщо увімкнено синхронізацію налаштувань, це стосується й інших ваших комп’ютерів."
   },
   "html_history_saved_sessions": {
     "message": "Збережені сесії"
