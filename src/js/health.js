@@ -10,7 +10,7 @@ import  { gsTabCheckManager }     from './gsTabCheckManager.js';
 import  { gsTabDiscardManager }   from './gsTabDiscardManager.js';
 import  { gsSession }             from './gsSession.js';
 
-(() => {
+export const health = (() => {
 
   const PACING  = 100;
 
@@ -229,7 +229,14 @@ import  { gsSession }             from './gsSession.js';
       // Triggering a tab reload appears to pull in the favicon...
       // This 1 second delay could probably be replaced by a tab state listener, but for now keeping it simple
       reloadQueue.push(new Promise((resolve) => setTimeout(async () => {
-        if (tab.id && !visited.has(tab.id)) await chrome.tabs.reload(tab.id);
+        if (tab.id && !visited.has(tab.id)) {
+          try {
+            await gsChrome.tabsReload(tab.id);
+          }
+          catch (error) {
+            gsUtils.log(tab.id, 'restoreTabs', 'Reload failed', error);
+          }
+        }
         resolve(0);
       }, 2000)));
     });
@@ -255,7 +262,12 @@ import  { gsSession }             from './gsSession.js';
       // page starts, not when they get there: a reload now would hit the original page and
       // leave them unsuspended (#598). The page they are going to is a new one anyway.
       if (tabsHosts.includes(tab)) return;
-      await gsUtils.resuspendSuspendedTab(tab);
+      const liveTab = await gsChrome.tabsGet(tab.id);
+      if (!liveTab || liveTab.url !== tab.url) {
+        gsUtils.log(tab.id, 'restoreTabs', 'Skipping a tab that is gone or no longer suspended');
+        return;
+      }
+      await gsUtils.resuspendSuspendedTab(liveTab);
       await new Promise((resolve) => setTimeout(resolve, 10));  // Give the browser some time to process the tabs
     });
 
@@ -526,4 +538,7 @@ import  { gsSession }             from './gsSession.js';
 
   });
 
+  return {
+    restoreTabs,
+  };
 })();
