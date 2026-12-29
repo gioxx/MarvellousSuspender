@@ -837,6 +837,23 @@ describe('unqueueTabForSuspension during the flow', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  // The request reads settings before it enters the queue: cancelled there, it must not enter
+  // it afterwards (#633).
+  it('rejects a request cancelled before it entered the queue, and not a later one', async () => {
+    const tab = makeTab();
+    const cancelled = track(manager.queueTabForSuspensionAsPromise(tab, 2));
+    const otherTab = track(manager.queueTabForSuspensionAsPromise(makeTab({ id: 6 }), 2));
+    expect(manager.getQueuedTabDetails(tab)).toBeUndefined();
+    manager.unqueueTabForSuspension(tab);
+    await flush();
+    expect(cancelled).toEqual({ state: 'rejected', value: CANCELLED });
+    expect(manager.getQueuedTabDetails(tab)).toBeUndefined();
+
+    const again = await suspend(tab, 2);
+    expect(again).toEqual({ state: 'resolved', value: true });
+    expect(otherTab).toEqual({ state: 'resolved', value: true });
+  });
+
   it('returns undefined for a tab that is not queued', () => {
     expect(manager.unqueueTabForSuspension(makeTab({ id: 77 }))).toBeUndefined();
   });

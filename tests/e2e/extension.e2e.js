@@ -254,6 +254,38 @@ describe('suspending and unsuspending', () => {
     expect(suspended).toContain(`uri=${server.url('loading.html')}`);
     expect(suspended).toContain(`ttl=${encodeURIComponent('Loading fixture page')}`);
   });
+
+  it('wakes every tab when all are unsuspended while they are still being suspended (#633)', async () => {
+    const sender = await openExtensionPage('about.html');
+    await cdp.activate(sender);
+    const count = 20;
+    const ids = await cdp.evaluate(worker, `Promise.all(Array.from({ length: ${count} }, (_, i) =>
+      chrome.tabs.create({ url: ${JSON.stringify(server.url('page.html'))} + '?' + i, active: false }).then((tab) => tab.id)))`);
+    try {
+      const pagesThat = (matches) => cdp.evaluate(worker, `
+        Promise.all(${JSON.stringify(ids)}.map((id) => chrome.tabs.get(id))).then((tabs) => tabs.filter(${matches}).length)
+      `);
+      const awake = `(tab) => tab.status === 'complete' && tab.url.startsWith(${JSON.stringify(server.url('page.html'))})`;
+      const asleep = `(tab) => tab.url.startsWith(${JSON.stringify(`${base}suspended.html`)})`;
+      const send = (action) => cdp.evaluate(sender.sessionId, `chrome.runtime.sendMessage({ action: ${JSON.stringify(action)} }).then(() => true)`);
+      await waitFor('the pages to load', async () => await pagesThat(awake) === count);
+
+      // Unsuspending clears the alarm of each tab that is awake. A slow answer gives the queue
+      // the time it has with hundreds of tabs.
+      await cdp.evaluate(worker, `void (() => {
+        const clear = globalThis.__alarmsClear = chrome.alarms.clear;
+        chrome.alarms.clear = (...args) => new Promise((resolve) => setTimeout(resolve, 200)).then(() => clear.apply(chrome.alarms, args));
+      })()`);
+      await send('suspendAll');
+      await waitFor('the first tab to be suspended', () => pagesThat(asleep), { interval: 10 });
+      await send('unsuspendAll');
+      await waitFor('every tab to be awake', async () => await pagesThat(awake) === count, { timeout: 10000 });
+    }
+    finally {
+      await cdp.evaluate(worker, 'void (globalThis.__alarmsClear && (chrome.alarms.clear = globalThis.__alarmsClear))');
+      await cdp.evaluate(worker, `chrome.tabs.remove(${JSON.stringify(ids)})`);
+    }
+  });
 });
 
 describe('a background tab that only had its quick setup', () => {

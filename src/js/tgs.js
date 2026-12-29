@@ -321,50 +321,58 @@ export const tgs = (function() {
     });
   }
 
+  // Cancels every suspension still queued for the tabs of the query, and returns those tabs as
+  // they are after it. All are cancelled before anything else is awaited: the queue suspends
+  // more tabs during every await, and a tab read before that would still look awake (#633).
+  // A suspension that was past cancelling is seen by the second read, at the latest as the
+  // url the tab is navigating to: that one is given as the tab's url, for unsuspendTab().
+  async function cancelSuspensionOfTabs(queryInfo) {
+    for (const tab of await gsChrome.tabsQuery(queryInfo)) {
+      gsTabSuspendManager.unqueueTabForSuspension(tab);
+    }
+    const tabs = await gsChrome.tabsQuery(queryInfo);
+    return tabs.map((tab) => gsUtils.isSuspendedUrl(tab.pendingUrl) ? { ...tab, url: tab.pendingUrl } : tab);
+  }
+
   function unsuspendAllTabs() {
-    getCurrentlyActiveTab((activeTab) => {
+    getCurrentlyActiveTab(async (activeTab) => {
       if (!activeTab) {
         gsUtils.warning( 'tgs', 'unsuspendAllTabs', 'Could not determine currently active window.' );
         return;
       }
-      chrome.windows.get(activeTab.windowId, { populate: true }, async (curWindow) => {
-        for (const tab of curWindow.tabs ?? []) {
-          gsTabSuspendManager.unqueueTabForSuspension(tab);
-          if (gsUtils.isSuspendedTab(tab)) {
-            await unsuspendTab(tab);
-          }
-          else if (gsUtils.isNormalTab(tab) && !tab.active) {
-            await resetAutoSuspendTimerForTab(tab);
-          }
+      for (const tab of await cancelSuspensionOfTabs({ windowId: activeTab.windowId })) {
+        if (gsUtils.isSuspendedTab(tab)) {
+          await unsuspendTab(tab);
         }
-      });
+        else if (gsUtils.isNormalTab(tab) && !tab.active) {
+          await resetAutoSuspendTimerForTab(tab);
+        }
+      }
     });
   }
 
   function unsuspendAllTabsInAllWindows() {
-    chrome.windows.getLastFocused({}, (currentWindow) => {
-      chrome.tabs.query({}, async (tabs) => {
-        // Because of the way that unsuspending steals window focus, we defer the suspending of tabs in the
-        // current window until last
-        var deferredTabs = [];
-        for (const tab of tabs) {
-          gsTabSuspendManager.unqueueTabForSuspension(tab);
-          if (gsUtils.isSuspendedTab(tab)) {
-            if (tab.windowId === currentWindow.id) {
-              deferredTabs.push(tab);
-            }
-            else {
-              await unsuspendTab(tab);
-            }
+    chrome.windows.getLastFocused({}, async (currentWindow) => {
+      const tabs = await cancelSuspensionOfTabs({});
+      // Because of the way that unsuspending steals window focus, we defer the suspending of tabs in the
+      // current window until last
+      var deferredTabs = [];
+      for (const tab of tabs) {
+        if (gsUtils.isSuspendedTab(tab)) {
+          if (tab.windowId === currentWindow.id) {
+            deferredTabs.push(tab);
           }
-          else if (gsUtils.isNormalTab(tab)) {
-            await resetAutoSuspendTimerForTab(tab);
+          else {
+            await unsuspendTab(tab);
           }
         }
-        for (const tab of deferredTabs) {
-          await unsuspendTab(tab);
+        else if (gsUtils.isNormalTab(tab)) {
+          await resetAutoSuspendTimerForTab(tab);
         }
-      });
+      }
+      for (const tab of deferredTabs) {
+        await unsuspendTab(tab);
+      }
     });
   }
 

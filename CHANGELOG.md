@@ -7,6 +7,12 @@ The project adheres (pragmatically) to [Semantic Versioning](https://semver.org/
 
 Entries under "Unreleased" live on a feature branch until merged into `master`.
 
+## [Unreleased]
+
+### Fixed
+
+- **"Unsuspend all" during a running "Suspend all" wakes every tab** (`tgs.js`, `gsTabSuspendManager.js`, #633): the tabs were read once and taken off the suspension queue one at a time, with the work on each tab in between, so the queue went on suspending the tabs further down the list and those stayed suspended. All pending suspensions are now cancelled first, including those that had not entered the queue yet, and the tabs are read again after that, so a tab whose suspension could no longer be stopped is woken too. This applies to the current window and to all windows.
+
 ## [9.1.1] — 2026-12-28
 
 ### Fixed
