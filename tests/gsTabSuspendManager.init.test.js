@@ -105,6 +105,17 @@ describe('gsTabSuspendManager before initAsPromised', () => {
       executionProps: { forceLevel: 1 },
     });
   });
+
+  it('drops a request held until init when it is cancelled before that (#633)', async () => {
+    const tab = makeTab();
+    const outcome = track(manager.queueTabForSuspensionAsPromise(tab, 1));
+    manager.unqueueTabForSuspension(tab);
+
+    await manager.initAsPromised();
+    await flush();
+    expect(outcome).toEqual({ state: 'rejected', value: 'Queued tab job cancelled externally' });
+    expect(manager.getQueuedTabDetails(tab)).toBeUndefined();
+  });
 });
 
 describe('gsTabSuspendManager.initAsPromised', () => {

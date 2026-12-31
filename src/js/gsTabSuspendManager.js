@@ -25,6 +25,9 @@ export const gsTabSuspendManager = (function() {
 
   let   _suspensionQueue;
   const INIT_RESOLVERS = [];
+  // The requests that have not entered the queue yet: unqueueTabForSuspension() cancels one by
+  // taking it out, as the queue knows nothing of it so far (#633).
+  const _requestsBeforeQueue = new Set();
   // Tracks, per tab id, which job's executionProps a preview-generation request is
   // currently in flight for, keyed by a per-request token rather than the tab id alone.
   // handlePreviewImageResponse() is reached from a chrome.runtime message sent by the
@@ -117,13 +120,25 @@ export const gsTabSuspendManager = (function() {
   async function queueTabForSuspensionAsPromise(tab, forceLevel, options = {}) {
     if (typeof tab === 'undefined') return Promise.resolve();
 
-    await queueInitialized();
-    if (!_suspensionQueue) {
-      gsUtils.warning(tab.id, QUEUE_ID, 'queueTabForSuspensionAsPromise', 'Queue not initialized.  This should never fire.');
-      return Promise.resolve();
+    const request = { tabId: tab.id };
+    _requestsBeforeQueue.add(request);
+    let isEligible;
+    let isStillRequested;
+    try {
+      await queueInitialized();
+      if (!_suspensionQueue) {
+        gsUtils.warning(tab.id, QUEUE_ID, 'queueTabForSuspensionAsPromise', 'Queue not initialized.  This should never fire.');
+        return;
+      }
+      isEligible = await checkTabEligibilityForSuspension(tab, forceLevel);
     }
-
-    if (!await checkTabEligibilityForSuspension(tab, forceLevel)) {
+    finally {
+      isStillRequested = _requestsBeforeQueue.delete(request);
+    }
+    if (!isStillRequested) {
+      return Promise.reject('Queued tab job cancelled externally');
+    }
+    if (!isEligible) {
       gsUtils.log(tab.id, QUEUE_ID, 'checkTabEligibilityForSuspension', 'Tab not eligible for suspension');
       return Promise.resolve();
     }
@@ -134,6 +149,9 @@ export const gsTabSuspendManager = (function() {
   }
 
   function unqueueTabForSuspension(tab) {
+    for (const request of _requestsBeforeQueue) {
+      if (request.tabId === tab.id) _requestsBeforeQueue.delete(request);
+    }
     if (!_suspensionQueue) {
       gsUtils.warning(tab.id, QUEUE_ID, 'unqueueTabForSuspension', 'Queue not initialized');
       return;
