@@ -428,6 +428,36 @@ describe('the Tab Health restore', () => {
     await restoreEnds(health, 5000);
     expect(await urlsDuring(tabs[0], INERT_WINDOW)).toEqual([url]);
   });
+
+  // Closing the tab the restore has just opened used to reject its delayed reload, leaving
+  // the restore waiting for that promise forever (#630).
+  it('ends when a tab it opened is closed before its delayed reload', async () => {
+    const url = server.url('other.html?closed=during-restore');
+    const { tabs, health } = await startRestore([url]);
+    await cdp.waitForUrl(tabs[0].targetId, 'the restore to open the tab', (seen) => seen === url);
+    await cdp.closeTab(tabs[0]);
+
+    await restoreEnds(health, 12000);
+  });
+
+  // The restore used to reload every tab that was suspended when the scan ran, even one
+  // the user had woken up and was using by the time it got there (#630).
+  it('leaves a suspended tab alone once the user has woken it up', async () => {
+    const urls = ['other.html?woken=first', 'page.html?woken=second'].map((name) => server.url(name));
+    const wokenUrl = server.url('other.html?woken=again');
+    const { tabs, health } = await startRestore(urls);
+    await cdp.waitForUrl(tabs[0].targetId, 'the restore to open the tab', (seen) => seen === urls[0]);
+    await cdp.send('Page.navigate', { url: wokenUrl }, tabs[1].sessionId);
+    await cdp.waitForUrl(tabs[1].targetId, 'the user to wake the tab', (seen) => seen === wokenUrl);
+    await waitFor('the woken page to load', () => cdp.evaluate(tabs[1].sessionId,
+      'document.readyState === "complete" && (globalThis.e2eWoken = true)').catch(() => false));
+
+    await restoreEnds(health, 20000);
+
+    await waitFor('the woken page to finish loading', () => cdp.evaluate(tabs[1].sessionId,
+      'document.readyState === "complete"').catch(() => false));
+    expect(await cdp.evaluate(tabs[1].sessionId, 'globalThis.e2eWoken')).toBe(true);
+  });
 });
 
 describe('the preview of a placeholder', () => {
